@@ -13,7 +13,7 @@ from hergomesh import digest, news, stats
 from hergomesh.bot import screens, texts
 from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
-from hergomesh.game import body, city, court, freetext, heist, operations, plans, world
+from hergomesh.game import body, city, court, freetext, heist, missions, operations, plans, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -35,9 +35,11 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "share": (int,), "report": (int,), "sue": (int,),
            "heist": (), "top": (), "here": (), "escape": (),
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
-           "bounty": (int, int), "bail": (int,), **screens.BUTTONS}
+           "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
+           "help": (str,), **screens.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
-PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", *screens.BUTTONS}
+PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
+               *screens.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -331,6 +333,16 @@ class App(Screens):
             return
         elif command == "/top":
             reply = self._top()
+        elif command == "/missions":
+            await self._show_missions(tg_id, player["id"])
+            return
+        elif command == "/help":
+            section = arg.lower()
+            if section in texts.HELP_SECTIONS:
+                await self._reply(tg_id, texts.HELP_SECTIONS[section])
+            else:
+                await self._reply(tg_id, texts.HELP, self._help_buttons())
+            return
         elif command == "/nick":
             reply = self._rename(player, arg) if arg else texts.ASK["nick"]
             if reply in (texts.ASK["nick"], texts.NICK_BAD, texts.NICK_TAKEN):
@@ -438,6 +450,35 @@ class App(Screens):
             *self._scene_rows(scenes),
             (Button(texts.BUTTON_OWN_PLAN, "write:plan"),)))
 
+    def _help_buttons(self):
+        return tuple(tuple(Button(label, data) for label, data in row) for row in texts.HELP_BUTTONS)
+
+    async def _show_missions(self, tg_id, player_id, note=""):
+        rows = missions.status(self.store, player_id, self.clock())
+        buttons = [(Button(f"🎁 گرفتن {fa(row['reward'])} سکه", f"claim:{row['key']}"),)
+                   for row in rows if row["progress"] and not row["claimed"]]
+        buttons.append((Button("🔄 تازه‌سازی", "missions"),))
+        text = texts.missions_board(rows)
+        await self._reply(tg_id, f"{note}\n\n{text}" if note else text, buttons)
+
+    def _daily_progress(self, player_id, key):
+        """Record a completed goal without adding another message to the game flow."""
+        return missions.progress(self.store, player_id, key, self.clock())
+
+    async def _on_missions(self, tap):
+        return Popup(after=self._show_missions(tap.chat_id, tap.player["id"]))
+
+    async def _on_claim(self, tap, key):
+        reward = missions.claim(self.store, tap.player["id"], key, self.clock())
+        note = (f"🎉 {fa(reward)} سکه گرفتی!" if reward is not None else
+                "این جایزه هنوز آماده نیست یا قبلاً گرفتی‌ش.")
+        return Popup(after=self._show_missions(tap.chat_id, tap.player["id"], note))
+
+    async def _on_help(self, tap, section):
+        if section not in texts.HELP_SECTIONS:
+            return texts.BAD_BUTTON
+        return Popup(after=self._reply(tap.chat_id, texts.HELP_SECTIONS[section]))
+
     async def _people(self, tg_id, player):
         """Other players: the own neighborhood first, then the richest."""
         others = self.store.all(
@@ -484,6 +525,7 @@ class App(Screens):
                            (*self._escape_rows(player["id"]),
                             *self._story_buttons(outcome.action_id)))
         await self._after_plan(player["id"], outcome)
+        self._daily_progress(player["id"], "play")
 
     async def _after_plan(self, player_id, outcome):
         """Tell the victim, the neighborhood's chain and the news channel."""

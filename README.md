@@ -87,7 +87,7 @@ Add the bot to the group. If you make it an admin (with no rights), it can check
 
 Everything can be played with buttons:
 
-- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Four keys stay under the text box: your open operation, or ready jobs (easy, hard, crazy) and scenes of the city; the people of the city (rob, put a bounty, bail out); your status; the richest players. A prisoner also gets a button to try an escape. `/start` brings the keys.
+- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Keys stay under the text box for jobs, people, today's missions, your status, the richest players and a short help menu. A prisoner also gets a button to try an escape. `/start` brings the keys; `/help` opens the short, sectioned guide; `/missions` shows three daily goals with coin rewards.
 - **In a group**, buttons under the bot's messages start a heist, show the richest players and set the neighborhood. `/start` posts them again.
 
 ## Commands
@@ -96,7 +96,9 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 
 | Where | Command | What it does |
 |---|---|---|
-| Private | `/start` | the rules and your name in the city |
+| Private | `/start` | your name, a quick start and the main keys |
+| Private | `/help` | the short guide with separate sections; `/help operation` opens operation help |
+| Private | `/missions` | today's missions and unclaimed coin rewards |
 | Private | `/plan text` | the same as just writing the text; use `#nickname` to target someone. Without a text: your operation or the jobs |
 | Private | `/people` | other players, to rob, put a bounty on or bail out |
 | Private | `/me` | coins, energy, skills, tools, jail |

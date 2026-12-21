@@ -764,17 +764,18 @@ def test_a_lawsuit_that_does_not_reach_the_group_can_be_repeated():
     assert town.tap(30, sue, chat=30) == words.SUED
 
 
-def test_a_newcomer_from_the_group_button_sees_the_rules_first():
+def test_a_newcomer_from_the_group_button_gets_a_quick_start_first():
     town = Town()
     event = town.heist()
     town.tap(11, f"join:{event}:driver")
     town.dm(11, "/start plan")
     rules, jobs = town.sent[-2:]
-    assert words.RULES in rules.text and town.player(11)["nickname"] in rules.text
+    assert rules.text == words.welcome(town.player(11)["nickname"])
+    assert len(rules.text) < 250 and "/help" in rules.text
     assert any(d.startswith("job:") for d in town.buttons(jobs))
     before = len(town.sent)
     town.dm(11, "/start plan")
-    assert words.RULES not in texts(town.sent[before:])
+    assert rules.text not in texts(town.sent[before:])
 
 
 def test_repeated_commands_do_not_flood_the_group():

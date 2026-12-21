@@ -88,9 +88,9 @@ class Screens:
         player_id = tap.player["id"]
         odds = operations.scout_odds(self.store, player_id, self.clock())
         return self._lucky(tap, odds, lambda dice: texts.scouted(
-            operations.scout(self.store, player_id, self.clock(), self.rng, dice=dice)))
+            operations.scout(self.store, player_id, self.clock(), self.rng, dice=dice)), mission="scout")
 
-    def _lucky(self, tap, odds, act):
+    def _lucky(self, tap, odds, act, mission=None):
         """A step that needs luck: the card turns into the odds, the dice fall under it, and the
         card comes again below them. `act` is given the dice and returns the note of the step."""
         player_id = tap.player["id"]
@@ -101,6 +101,8 @@ class Screens:
             throw = self._thrower(tap.chat_id, tap.message_id, texts.step_rolling)
             try:
                 note = act(await freetext.throw_dice(self.store, player_id, throw, odds))
+                if mission:
+                    self._daily_progress(player_id, mission)
             except Refused as refused:
                 await self._send(tap.chat_id, texts.REFUSED[refused.code], ((Button(texts.BUTTON_CARD, "card"),),))
                 return
@@ -155,6 +157,7 @@ class Screens:
     async def _on_train(self, tap, thing_id):
         result = body.train(self.store, tap.player["id"], thing_id, self.clock())
         operations.touch(self.store, tap.player["id"], self.clock())
+        self._daily_progress(tap.player["id"], "train")
         return self._gym_after(tap, texts.trained(world.thing(self.store, thing_id)["name"], result))
 
     async def _on_coach(self, tap, thing_id):
@@ -258,6 +261,8 @@ class Screens:
     async def _show_result(self, tg_id, message_id, player_id, result, fleeing=False):
         """What happened, under the dice."""
         await self._finish(tg_id, message_id, *self._result(player_id, result, fleeing))
+        if not fleeing and result.action_id:
+            self._daily_progress(player_id, "play")
         if result.action_id:
             await self._after_plan(player_id, result)
 
