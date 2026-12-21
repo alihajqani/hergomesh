@@ -20,7 +20,7 @@ The first version: the referee was tried with a real model on 30 sample plans. T
 You need Python 3.12 or newer and, to run the bot, a machine that can reach Telegram.
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install "aiogram>=3,<4"
 cp .env.example .env
 ```
