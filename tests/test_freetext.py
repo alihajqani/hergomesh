@@ -232,13 +232,24 @@ def test_without_a_model_the_listed_solutions_are_used():
     store, me = world_with_job()
     ready(store, me)
     result = play(freetext.final, store, me, "نقشه‌ی بی‌نقص").result
-    assert (result.chance, result.layer, result.delta) == (83, 3, 1000) and "Cat" in result.story
+    # the player wrote a plan, so the pay for writing is theirs even without a judge
+    assert (result.chance, result.layer, result.delta, result.bonus) == (83, 3, 1100, 100)
+    assert "Cat" in result.story
 
 
 def test_by_hand_needs_no_model():
     store, me = world_with_job()
     ready(store, me)
-    assert asyncio.run(freetext.by_hand(store, me, lambda: NOW, Dice())).chance == 83
+    result = asyncio.run(freetext.by_hand(store, me, lambda: NOW, Dice()))
+    assert (result.chance, result.bonus, result.delta) == (83, 0, 1000)
+
+
+def test_a_plan_that_the_judge_read_is_paid_for_writing():
+    store, me = world_with_job()
+    ready(store, me)
+    text = "لباس نگهبان می‌پوشم"
+    result = play(freetext.final, store, me, text, {"uses": [], "ideas": [], **ENDS}, dice=Dice(5, 5)).result
+    assert result.success and result.bonus == result.reward // 11 > 0
 
 
 def test_a_final_plan_shows_its_odds_and_then_uses_the_dice_of_telegram():
@@ -360,3 +371,67 @@ def test_of_several_clever_ideas_the_first_that_helps_counts():
                   {"obstacle": 4, "words": "قاطی کارناوال"}], **ENDS}).result.marks
     assert [mark.state for mark in marks][:2] == ["solved", "idea"]
     assert [mark.state for mark in marks].count("idea") == 1  # only one counts
+
+
+# ---- a whole plan sent as a step
+
+WHOLE = "ساعت دو می‌رم تو، کلید رو برمی‌دارم و با موتور در می‌رم"
+
+
+def early(store, me, text=WHOLE, **options):
+    return play(freetext.step, store, me, text, {"move": "none", "plan": True, "reply": ""}, **options)
+
+
+def test_a_whole_plan_sent_as_a_step_is_kept_with_the_job():
+    store, me = world_with_job()
+    reply = early(store, me)
+    job = ops.current(store, me, NOW)
+    assert (reply.status, job.early, job.plans, reply.job.plans) == ("early", WHOLE, 1, 1)
+    assert store.player(me)["energy"] == 9 and not store.one("SELECT 1 FROM chats")
+    assert ops.early_plan(store, me, job.id, 1, NOW) == WHOLE
+
+
+def test_a_plan_over_the_limit_is_not_kept():
+    store, me = world_with_job()
+    reply = early(store, me, "می‌رم تو " * 70)
+    assert reply.status == "long_plan" and ops.current(store, me, NOW).early is None
+    assert len(reply.referee.asked[0][1]["step"]) == freetext.PLAN_LIMIT
+
+
+def test_the_step_reads_a_plan_longer_than_a_short_text():
+    store, me = world_with_job()
+    text = "می‌رم تو " * 40  # longer than the 300 characters of other texts
+    assert early(store, me, text).job.early == text.strip()
+
+
+def old_button(store, me, job_id, number):
+    with pytest.raises(Refused) as error:
+        ops.early_plan(store, me, job_id, number, NOW)
+    assert error.value.code == "old_plan"
+
+
+def test_the_button_of_an_older_plan_no_longer_works():
+    store, me = world_with_job()
+    early(store, me)
+    job = early(store, me, "یه نقشه‌ی دیگه").job
+    old_button(store, me, job.id, 1)
+    assert ops.early_plan(store, me, job.id, 2, NOW) == "یه نقشه‌ی دیگه"
+
+
+def test_the_button_of_a_dropped_job_does_not_run_in_the_next_one():
+    store, me = world_with_job()
+    first = early(store, me).job
+    ops.drop(store, me, NOW)
+    old_button(store, me, first.id, 1)
+    second = ops.start(store, me, scene_id(store), NOW)
+    early(store, me)
+    old_button(store, me, first.id, 1)
+    assert ops.early_plan(store, me, second.id, 1, NOW) == WHOLE
+
+
+def test_the_button_is_gone_once_the_job_was_carried_out():
+    store, me = world_with_job()
+    job = early(store, me).job
+    ready(store, me)
+    ops.go(store, me, {}, None, ("برد", "باخت"), 1, NOW, Dice(0, 1, 99))  # lost, the job stays open
+    old_button(store, me, job.id, 1)

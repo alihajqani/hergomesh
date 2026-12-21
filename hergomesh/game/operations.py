@@ -22,6 +22,7 @@ STEP_COST, GO_COST = 1, 2  # energy
 SCOUT_CHANCE, GRAB_CHANCE = 70, 50
 BASE_CHANCE, PREPARED = 5, 80  # percent: with nothing, and what full preparation adds
 RUN_CHANCE, RUN_BREATH, RUN_RIDE, RUN_IDEA, RUN_MAX = 35, 10, 20, 10, 85
+WRITTEN_BONUS = 10  # percent more coins for a written plan; coins, as two dice move in big steps
 UNLISTED_SKILL = 2  # the level a skill needs where the scene does not mention it
 DECOYS = 4
 
@@ -40,6 +41,8 @@ class Job:
     helpers: list = field(default_factory=list)  # ids of things
     steps: int = 0
     chase: dict | None = None
+    early: str | None = None  # a whole plan that came as a step, waiting for its button
+    plans: int = 0  # how many such plans came, so that an old button is known
 
 
 @dataclass
@@ -79,6 +82,8 @@ class Result:
     target_id: int | None = None
     bounty: int = 0
     doubled: bool = False  # a double six for a plan that was at least half prepared
+    near: bool = False  # a full plan that missed by one: the player carries the loot into a chase
+    bonus: int = 0  # the part of the reward that a written plan added
 
 
 # ---- jobs in the database
@@ -90,7 +95,7 @@ def _job(row) -> Job:
 
 def _data(job) -> str:
     return json.dumps({name: getattr(job, name) for name in
-                       ("card", "seen", "found", "hints", "helpers", "steps", "chase")},
+                       ("card", "seen", "found", "hints", "helpers", "steps", "chase", "early", "plans")},
                       ensure_ascii=False)
 
 
@@ -148,6 +153,23 @@ def start(store, player_id, scene_id, now) -> Job:
                            " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
                            _data(job), now).lastrowid
     return job
+
+
+def keep_plan(store, player_id, text, now) -> Job:
+    """Keep a whole plan that the player sent too early; costs nothing."""
+    job = _open(store, player_id, now)
+    job.early, job.plans = text, job.plans + 1
+    _save(store, job)
+    return job
+
+
+def early_plan(store, player_id, job_id, number, now) -> str:
+    """The text behind a button, while its job is open and no newer plan has replaced it."""
+    job = current(store, player_id, now)
+    if not job or (job.id, job.state, job.plans) != (job_id, "open", number) or not job.early:
+        raise Refused("old_plan")
+    check_free(store.player(player_id), now)
+    return job.early
 
 
 def drop(store, player_id, now):
@@ -392,17 +414,24 @@ def plan_odds(store, player_id, claims, idea, now) -> Odds:
     return _weigh(store, _open(store, player_id, now), claims, idea)[3]
 
 
-def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None) -> Result:
+def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near="",
+       written=False) -> Result:
     """Carry out the plan. `claims` says which reference is used for which obstacle, and `idea`
     is an obstacle that a clever thought alone may half solve. `dice` are the dice that
-    Telegram rolled; without them the game rolls."""
+    Telegram rolled; without them the game rolls. `near` is the story of a full plan that
+    misses by one: it is not lost, the police notice and the chase decides. A plan that the player
+    wrote (`written`) pays more when it wins."""
     job = _open(store, player_id, now)
     obstacles = job.card["obstacles"]
     marks, used, halves, odds = _weigh(store, job, claims, idea)
+    job.early = None  # its button was for this moment
     with store.tx():
         body.spend_energy(store, player_id, GO_COST, now)
         rolled = dice or roll(rng)
         result = Result(odds.chance, odds.need, rolled, won(rolled, odds.need), endings[0], layer, marks)
+        if (not result.success and rolled != DISASTER and sum(rolled) == odds.need - 1
+                and all(mark.state == "solved" for mark in marks)):
+            result.success, result.near, result.story = True, True, near
         things = {int(ref[1:]) for ref in used if ref[0] == "t"}
         ride = (any(row["vehicle"] for row in body.tools(store, player_id))
                 or any(o["getaway"] and mark.state == "solved" for o, mark in zip(obstacles, marks)))
@@ -421,12 +450,15 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None) -> R
         if rolled == LEGEND and halves >= len(obstacles):
             result.reward *= 2
             result.doubled = True
-        if all(mark.state == "solved" for mark in marks):
+        if written:
+            result.bonus = result.reward * WRITTEN_BONUS // 100
+            result.reward += result.bonus
+        if not result.near and all(mark.state == "solved" for mark in marks):
             _pay(store, job, result, now)
         else:
             result.chase = True
             job.state, job.ends_at = "chase", now + CHASE_SECONDS
-            job.chase = {"reward": result.reward, "ride": ride, "story": result.story}
+            job.chase = {"reward": result.reward, "bonus": result.bonus, "ride": ride, "story": result.story}
             _save(store, job)
     return result
 
@@ -475,7 +507,7 @@ def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
     with store.tx():
         rolled = dice or roll(rng)
         result = Result(odds.chance, odds.need, rolled, True, "", layer, reward=job.chase["reward"],
-                        caught=not won(rolled, odds.need))
+                        caught=not won(rolled, odds.need), bonus=job.chase.get("bonus", 0))
         result.story = f"{job.chase['story']}\n{endings[result.caught]}"
         if result.caught:
             result.penalty = "jail"

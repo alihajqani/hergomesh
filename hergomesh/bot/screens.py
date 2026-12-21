@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 BUTTONS = {"scene": (int,), "card": (), "scout": (), "gym": (), "train": (int,), "coach": (int,),
            "shop": (), "item": (int,), "buy": (int,), "grab": (int,), "go": (), "went": (), "run": (),
-           "drop": (), "flag": (int,)}
+           "drop": (), "flag": (int,), "early": (int, int)}
 OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
 
 
@@ -217,6 +217,14 @@ class Screens:
         return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.ASK_GO, (
             (Button(texts.BUTTON_WENT, "went"),), (Button(texts.BUTTON_CARD, "card"),))))
 
+    async def _on_early(self, tap, job_id, number):
+        """Carry out the plan that the player sent as a step."""
+        player_id = tap.player["id"]
+        if player_id in self.store.busy:
+            raise Refused("busy")
+        text = operations.early_plan(self.store, player_id, job_id, number, self.clock())
+        return Popup(after=self._free_text(tap.chat_id, tap.player, text, final=True))
+
     async def _on_went(self, tap):
         player_id = tap.player["id"]
         if player_id in self.store.busy:
@@ -311,6 +319,11 @@ class Screens:
             await self._finish(tg_id, message_id, texts.CHASE_REJECTED if fleeing else texts.REJECTED,
                                self._chase_rows() if fleeing else
                                ((Button(texts.BUTTON_CARD, "card"),),) if job else ())
+        elif reply.status == "early":
+            await self._finish(tg_id, message_id, texts.EARLY_PLAN, (
+                (Button(texts.BUTTON_EARLY, f"early:{reply.job.id}:{reply.job.plans}"),),))
+        elif reply.status == "long_plan":
+            await self._finish(tg_id, message_id, texts.LONG_PLAN, ((Button(texts.BUTTON_CARD, "card"),),))
         elif reply.status == "offer":
             await self._finish(tg_id, message_id, *self._offer(reply.thing, player["coins"]))
         elif reply.status == "chat":

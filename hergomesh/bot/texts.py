@@ -3,7 +3,8 @@
 import math
 
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
-from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST
+from hergomesh.game.freetext import PLAN_LIMIT
+from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS
 from hergomesh.game.world import COSTS, TIERS
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
                                   LEGEND as TWENTY, ODDS, PLAN_COST, fa, chain_bonus, needed, normalize, odds)
@@ -44,6 +45,7 @@ REFUSED = {
     "unknown_scene": "همچین کاری دیگه تو شهر نیست.",
     "won_recently": "این یکی رو همین هفته زدی و همه حواسشون جمعه. یه هفته بعد.",
     "nothing_left": "هرچی بود رو فهمیدی. وقتشه دست به کار بشی.",
+    "old_plan": "این دکمه مال یه نقشه‌ی قدیمیه. اگه هنوز کاری دستته، «🎬 اجرای نقشه» رو بزن.",
     "unknown_thing": "همچین چیزی پیدا نمی‌شه.",
     "have_it": "این رو که داری!",
     "trained": "امروز این رو تمرین کردی. بدنت استراحت می‌خواد.",
@@ -67,6 +69,8 @@ COMMAND_OF = {KEY_JOBS: "/plan", KEY_PEOPLE: "/people", KEY_ME: "/me", KEY_TOP: 
 
 HELP = f"""هر خلافی به ذهنت می‌رسه همین‌جا بنویس؛ مثلاً «می‌خوام بانک رو بزنم».
 بعد شناسایی کن، تمرین کن، وسیله جور کن و آخرش نقشه‌ی نهایی رو بنویس. هرچی آماده‌تر باشی شانست بیشتره.
+✍️ اگه نقشه رو خودت بنویسی و ببری، سکه‌ی بیشتری می‌گیری.
+😬 اگه راه همه‌ی مانع‌ها رو داشته باشی و تاس فقط یه امتیاز کم بیاد، نمی‌بازی: پلیس بو می‌بره و باید در بری.
 🎲 هرجا شانس لازم باشه، دو تا تاس واقعی تلگرام می‌افته که خود بات هم نمی‌تونه دستشون ببره. جفت شش یعنی برد افسانه‌ای، جفت یک یعنی گندکاری.
 
 یا از دکمه‌های پایین صفحه بازی کن:
@@ -462,6 +466,7 @@ BUTTON_BACK = "🔙 برگرد به بازار"
 BUTTON_GRAB = f"🥷 کش برو (شانس {fa(odds(needed(GRAB_CHANCE)))}٪)"
 BUTTON_WENT = "⚡ بی‌نوشتن برو"
 BUTTON_RUN = "🏃 فقط بدو!"
+BUTTON_EARLY = "🎬 همینو اجرا کن"
 
 HIDDEN_LEFT = "👀 حس می‌کنی یه مانع دیگه هم هست که هنوز ندیدیش. شناسایی کن."
 TICK_MEANS = "✅ یعنی راهش رو داری؛ موقع اجرا باید تو نقشه‌ت ازش اسم ببری."
@@ -471,12 +476,21 @@ NO_MODEL_GOAL = "داور الان جواب نمی‌ده و انرژیت کم �
 NO_MODEL_STEP = "داور الان جواب نمی‌ده و انرژیت کم نشد. با دکمه‌ها ادامه بده، یا چند دقیقه بعد دوباره بنویس."
 CHASE_REJECTED = "داور این متن رو قبول نکرد. پلیس هنوز دنبالته؛ یه جور دیگه بنویس!"
 TOO_LATE = "⏰ دیر جنبیدی و مجبور شدی بی‌نقشه بدویی."
+WRITTEN_OFFER = f"✍️ اگه خودت بنویسی و ببری، {fa(WRITTEN_BONUS)}٪ سکه‌ی بیشتر می‌گیری."
+WRITTEN_PAID = f"✍️ پاداش نوشتن نقشه ({fa(WRITTEN_BONUS)}٪ بیشتر) هم توش حساب شده."
 ASK_GO = (f"🎬 لحظه‌ی اجراست ({fa(GO_COST)} انرژی).\n\n"
           "تو یه پیام بنویس چطور از پس هر مانع برمیای و از چی استفاده می‌کنی. "
           "چیزی که اسمش رو نیاری به حساب نمیاد، حتی اگه داشته باشیش.\n"
           "مثلاً: «شب با نردبون از دیوار پشتی می‌رم بالا، سگ رو با استخون سرگرم می‌کنم و با دوچرخه در می‌رم».\n"
-          "یه فکر بکر هم بی‌وسیله نصف یه مانع رو حل می‌کنه.\n\n"
+          "یه فکر بکر هم بی‌وسیله نصف یه مانع رو حل می‌کنه.\n"
+          f"{WRITTEN_OFFER}\n\n"
           f"حوصله‌ی نوشتن نداری؟ «{BUTTON_WENT}» رو بزن تا هرچی داری خودکار به کار بره.")
+
+EARLY_PLAN = (f"📝 این یه نقشه‌ی کامله، نه یه قدم آماده‌سازی. نگهش داشتم.\n"
+              f"اگه آماده‌ای، همینو اجرا کن ({fa(GO_COST)} انرژی). اگه نه، اول آماده‌تر شو؛ دکمه می‌مونه.\n"
+              f"{WRITTEN_OFFER}")
+LONG_PLAN = (f"📝 این یه نقشه‌ی کامله، ولی از {fa(PLAN_LIMIT)} حرف بلندتره. "
+             f"کوتاهش کن، «{BUTTON_GO}» رو بزن و بفرستش.")
 
 _STARS = "⭐"
 _MARKS = {"solved": "✅", "idea": "💡", "weak": "⚠️", "open": "❌"}
@@ -650,15 +664,19 @@ def _dice(result):
     if result.doubled:
         return f"{LEGEND} جایزه‌ت دو برابر شد."
     line = f"🎲 {sum_line(result.roll)} آوردی، {fa(result.need)} لازم بود."
-    if sum(result.roll) < result.need <= sum(result.roll) + 2:
+    if not result.near and sum(result.roll) < result.need <= sum(result.roll) + 2:
         line += " " + MISSED_BY.format(fa(result.need - sum(result.roll)))
     return line
 
 
 def operation_result(result):
     # the obstacles are in the message above the dice
-    lines = [_dice(result), "", ("✅ " if result.success else "❌ ") + result.story, ""]
-    if result.chase:
+    sign = "😬 " if result.near else "✅ " if result.success else "❌ "
+    lines = [_dice(result), "", sign + result.story, ""]
+    if result.near:
+        lines += [f"نقشه‌ت فقط یه امتیاز کم آورد و پلیس بو برد! ولی کیسه با {fa(result.reward)} سکه دستته.",
+                  "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
+    elif result.chase:
         left = next(mark.name for mark in result.marks if mark.state != "solved")
         lines += [f"💰 کیسه با {fa(result.reward)} سکه دستته، ولی از پس این برنیومدی: {left}.",
                   "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
@@ -668,6 +686,8 @@ def operation_result(result):
         if result.penalty:
             lines.append(JAILED)
         lines.append("چیزایی که فهمیدی یادته و کارت هنوز بازه. وسیله‌هایی که بردی از دستت رفت.")
+    if result.bonus:
+        lines.append(WRITTEN_PAID)
     return "\n".join(lines)
 
 
@@ -690,6 +710,8 @@ def flee_result(result):
     if result.caught:
         lines.append("نصف پول رو پلیس برداشت.")
     lines.append(_paid(result))
+    if result.bonus:
+        lines.append(WRITTEN_PAID)
     if result.caught:
         lines.append(JAILED)
     return "\n".join(lines)

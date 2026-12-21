@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from hergomesh.game import seeds, world
@@ -165,3 +167,57 @@ def test_seeding_again_brings_a_changed_ready_scene_up_to_date():
     store.run("UPDATE scenes SET card=? WHERE id=?", bank["card"].replace("نگهبان دم در", "قدیمی"), bank["id"])
     world.seed(store)
     assert store.one("SELECT card FROM scenes WHERE id=?", bank["id"])["card"] == bank["card"]
+
+
+def cheapest(store, card) -> int:
+    """The coins of the cheapest way through a scene: a secret is free, and a skill counts only
+    where nothing else works, because training costs days and not coins."""
+    total = 0
+    for o in card["obstacles"]:
+        prices = [0 if s["type"] == "secret" else world.COSTS[world.thing(store, s["id"])["cost"]]
+                  for s in o["solutions"] if s["type"] != "skill"]
+        total += min(prices, default=0)
+    return total
+
+
+def test_no_ready_scene_costs_more_than_it_pays():
+    store = city()
+    for row in store.all("SELECT id FROM scenes"):
+        card = world.card(store, row["id"])
+        assert cheapest(store, card) <= world.TIERS[card["tier"]][2], card["title"]
+
+
+def test_the_stone_lion_can_go_on_a_cheap_cart_that_is_no_vehicle():
+    store = city()
+    cart = world.find_thing(store, "tool", "گاری دستی")
+    assert (world.COSTS[cart["cost"]], cart["vehicle"]) == (100, 0)
+    lion = json.loads(store.one("SELECT card FROM scenes WHERE title=?", "دزدیدن شیر سنگی باغ اعیونی")["card"])
+    assert {"type": "tool", "id": cart["id"]} in lion["obstacles"][1]["solutions"]
+
+
+def test_a_ready_thing_that_a_player_named_first_gets_the_price_of_the_city():
+    store = Store(":memory:")
+    made = world.add_thing(store, "tool", "گاری دستی", cost=5, strong=True, vehicle=True)
+    world.seed(store)
+    cart = world.find_thing(store, "tool", "گاری دستی")
+    assert (cart["id"], cart["cost"], cart["strong"], cart["vehicle"]) == (made, 2, 0, 0)
+
+
+FROM_THE_TRIAL = {"دزدیدن مرغ همسایه": 1, "برداشتن میوه‌های دم‌دست بقالی": 1,
+                  "دزدیدن مجسمه‌ی میدون و جا زدن خودت به‌جاش": 3, "راه انداختن باند و سردسته شدن": 3,
+                  "جا زدن یه کاسه‌ی تقلبی به‌جای عتیقه به توریست": 2}
+
+
+@pytest.mark.parametrize("title, tier", FROM_THE_TRIAL.items())
+def test_a_scene_from_the_trial_is_ready_and_fair(title, tier):
+    store = city()
+    row = store.one("SELECT card FROM scenes WHERE title=? AND player_id IS NULL", title)
+    card = json.loads(row["card"])
+    assert card["tier"] == tier and card["who"]["name"]
+    assert any(s["type"] == "secret" for o in card["obstacles"] for s in o["solutions"])
+    for o in card["obstacles"]:
+        reachable = [s for s in o["solutions"]
+                     if s["type"] == "secret" or (s["type"] == "skill" and s["level"] <= 2)
+                     or (s["type"] != "skill"
+                         and world.COSTS[world.thing(store, s["id"])["cost"]] <= world.TIERS[tier][2])]
+        assert len(reachable) >= 2, o["name"]

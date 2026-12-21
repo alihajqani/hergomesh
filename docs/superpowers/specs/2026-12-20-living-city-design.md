@@ -100,7 +100,9 @@ Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
 2. **Preparation** (1 energy per step). Text, or buttons for scouting, training and buying.
 3. **Go** (2 energy). The player taps "Go" and writes the final plan, at most 500 characters. They may do this at once, without preparing.
 4. **Result.** A line for each obstacle, the chance and the total to beat; then two real Telegram dice fall under that message; after about four seconds a new message gives the dice, their total and the story.
-5. **Chase**, if the player won but left an obstacle unsolved.
+5. **Chase**, if the player won but left an obstacle unsolved, or had every obstacle solved and missed by one.
+
+**A plan that comes too early (added on 2026-12-21).** When a step is a whole plan, the game keeps its text with the open job and shows one button that carries out that same text. It costs no energy and uses up no free chat. The button stops working when a newer plan replaces it, the job is carried out, or the job is closed. A text over the plan limit is not kept; the player is told to shorten it. **(call)**
 
 A player has one open job. It is dropped after 7 days without a step (training counts, so that days in the gym do not end it), or by a button. After a lost operation the job stays open with everything the player found, so they can prepare better and try again. **(call)** The same scene can be won once a week by the same player. **(call)**
 
@@ -133,6 +135,10 @@ Simple tools work for one operation and strong ones for three. A lost operation 
 | 20, 15 | 17% | 10+ |
 | 10 | 8% | 11+ |
 | 5 | 3% | double six only |
+
+**One short (added on 2026-12-21).** When every obstacle of an operation is solved and the total is exactly one below the total needed, the job is not lost: the police notice, the player keeps the tools and helpers, and the chase of this section decides. A clever idea is half an obstacle, so it does not count as solved. A double one is still a disaster.
+
+**The pay for writing (added on 2026-12-21).** «بی‌نوشتن برو» gives the same chance as a good written plan, so a written plan that wins pays 10% more coins. Coins, not chance, because two dice move in big, uneven steps. A player who wrote a plan keeps this pay when the model does not answer and the listed solutions are used. The extra is added after a double six, and a chase carries it. **(call)**
 
 A double six always wins and a double one always loses (each about 3%, where a 20 and a 1 were 5%). Escaping from jail needs 8 or more (42%, was 45%). A die that does not arrive is rolled by the game, and the result still shows both numbers. In a group popup (escape from jail) there are no dice, only the numbers.
 
@@ -206,7 +212,9 @@ Without a model, the used secret is removed and the other solutions stay.
 
 **A shared secret is not enough.** Each player must find it in their own job before it counts.
 
-**The ready scenes.** About 20, written while building and read by the owner before launch. They follow well-known story patterns (heist, con, prison break, revenge, rivalry), without names or text from real films.
+**Every ready scene can pay for itself.** Its cheapest route costs no more coins than it pays. A secret is free, and a skill counts only where nothing else works, because training costs days, not coins. A ready thing keeps the price of the city even when a player named it first.
+
+**The ready scenes.** About 25, written while building (five of them from the ideas of a trial) and read by the owner before launch. They follow well-known story patterns (heist, con, prison break, revenge, rivalry), without names or text from real films.
 
 **Owner commands:** `/scenes` lists the newest ones, `/drop number` removes one, `/merge a b` sends future goals for `a` to `b`. A job card has a report button, and 3 reports hide a scene.
 

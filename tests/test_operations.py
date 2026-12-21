@@ -249,7 +249,7 @@ def test_an_idea_for_a_solved_obstacle_adds_nothing():
 
 def test_a_lost_operation_takes_the_tools_and_keeps_the_job():
     store, me = world_with_job()
-    result = go(store, me, ready(store, me), dice=Dice(1, 1, 99))  # shows 4, needs 5, no jail
+    result = go(store, me, ready(store, me), dice=Dice(0, 1, 99))  # shows 3, needs 5, no jail
     assert (result.success, result.penalty, result.story) == (False, None, "It failed!")
     assert body.tools(store, me) == [] and store.player(me)["coins"] == 5000
     assert job(store, me).seen == [0, 1, 2, 3, 4]  # now the camera is known
@@ -365,3 +365,78 @@ def test_a_job_lasts_a_week_after_the_last_step():
     ops.scout(store, me, NOW + 5 * DAY, Dice())
     assert job(store, me, NOW + 11 * DAY) is not None
     assert job(store, me, NOW + 12 * DAY + 1) is None
+
+
+# ---- one short
+
+def one_short(store, me, claims, **options):
+    """Two and two: one below the five that a full plan needs."""
+    return ops.go(store, me, claims, options.get("idea"), ENDS, 1, NOW, options.get("dice") or Dice(1, 1),
+                  near="One short!")
+
+
+def test_a_full_plan_that_misses_by_one_starts_a_chase():
+    store, me = world_with_job()
+    store.run("UPDATE players SET energy=10 WHERE id=?", me)
+    result = one_short(store, me, ready(store, me))
+    assert (result.need, sum(result.roll), result.near, result.success, result.chase) == (5, 4, True, True, True)
+    assert (result.penalty, result.reward, result.delta, result.story) == (None, 1000, 0, "One short!")
+    assert (job(store, me).state, job(store, me).chase["story"]) == ("chase", "One short!")
+    assert store.player(me)["coins"] == 5000 and store.player(me)["jail_until"] == 0
+    kept = {row["name"] for row in body.tools(store, me)}
+    assert "موتور" in kept  # a strong tool only wears; a lost operation would have taken it
+
+
+def test_after_a_near_miss_the_chase_decides():
+    store, me = world_with_job()
+    one_short(store, me, ready(store, me))
+    end = ops.flee(store, job(store, me).id, False, ("Away!", "Caught!"), 1, NOW, Dice())
+    assert (end.caught, end.delta) == (False, 1000) and end.story == "One short!\nAway!"
+    store, me = world_with_job()
+    one_short(store, me, ready(store, me))
+    end = ops.flee(store, job(store, me).id, False, ("Away!", "Caught!"), 1, NOW, Dice(0, 0))
+    assert (end.caught, end.delta, end.penalty) == (True, 500, "jail")
+
+
+@pytest.mark.parametrize("solved, idea, dice", [
+    (4, None, Dice(2, 2, 99)),  # one short, but the bags are still there
+    (4, 4, Dice(1, 2, 99)),  # half a clever idea is not a solved obstacle
+    (5, None, Dice(0, 1, 99)),  # two short
+    (5, None, Dice(0, 0, 99)),  # a double one is always a disaster
+])
+def test_only_a_full_plan_that_is_one_short_gets_the_chase(solved, idea, dice):
+    store, me = world_with_job()
+    claims = ready(store, me, solved)
+    store.run("UPDATE skills SET level=3 WHERE player_id=?", me)
+    result = one_short(store, me, claims, idea=idea, dice=dice)
+    assert (result.near, result.success, result.chase) == (False, False, False)
+    assert result.story == "It failed!"
+
+
+# ---- the pay for writing
+
+def test_a_written_plan_that_wins_pays_a_tenth_more():
+    store, me = world_with_job()
+    result = ops.go(store, me, ready(store, me), None, ENDS, 1, NOW, Dice(), written=True)
+    assert (result.reward, result.bonus, result.delta) == (1100, 100, 1100)
+    assert store.player(me)["coins"] == 6100
+
+
+def test_a_double_six_counts_before_the_pay_for_writing():
+    store, me = world_with_job()
+    result = ops.go(store, me, ready(store, me), None, ENDS, 1, NOW, Dice(5, 5), written=True)
+    assert (result.reward, result.bonus) == (2200, 200)
+
+
+def test_the_pay_for_writing_goes_into_the_chase():
+    store, me = world_with_job()
+    ops.go(store, me, ready(store, me, 3), None, ENDS, 1, NOW, Dice(), written=True)
+    assert job(store, me).chase["reward"] == 1100
+    end = ops.flee(store, job(store, me).id, False, ENDS, 1, NOW, Dice(0, 0))
+    assert (end.bonus, end.delta) == (100, 550)
+
+
+def test_a_written_plan_that_loses_pays_nothing():
+    store, me = world_with_job()
+    result = ops.go(store, me, ready(store, me), None, ENDS, 1, NOW, Dice(0, 1, 99), written=True)
+    assert (result.reward, result.bonus, store.player(me)["coins"]) == (0, 0, 5000)

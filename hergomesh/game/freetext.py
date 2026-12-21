@@ -22,7 +22,7 @@ GOAL_SECONDS = 70  # a whole new scene is a long answer
 
 @dataclass
 class Reply:
-    status: str  # started, stepped, done, chat, rejected or no_model
+    status: str  # started, stepped, early, long_plan, done, chat, rejected or no_model
     text: str = ""
     job: object = None
     new: bool = False  # this scene is new in the city
@@ -153,11 +153,11 @@ async def throw_dice(store, player_id, throw, odds):
 async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply:
     """Prepare: scout, buy, get or train. `throw` is given the odds of a step that needs luck
     and rolls the dice in Telegram."""
-    now, text = clock(), _clean(text)
+    now, text = clock(), _clean(text, PLAN_LIMIT + 1)  # a whole plan may come as a step
     job = _working(store, player_id, now)
     _need_energy(store, player_id, operations.STEP_COST, now)
     facts = {
-        "player": store.player(player_id)["nickname"], "step": text,
+        "player": store.player(player_id)["nickname"], "step": text[:PLAN_LIMIT],
         "scene": {"title": job.card["title"], "line": job.card["line"]},
         "obstacles": [{"n": i + 1, "name": job.card["obstacles"][i]["name"]} for i in job.seen],
         "have": [thing["name"] for thing in _has(store, job)], "things": world.names(store, text),
@@ -171,6 +171,12 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
     data = answer[0]
     if not data["allowed"]:
         return _rejected(store, player_id, operations.STEP_COST, now)
+    if data["plan"]:
+        if len(text) > PLAN_LIMIT:
+            return Reply("long_plan")
+        if _working(store, player_id, now).id != job.id:  # dropped and replaced by a button meanwhile
+            raise Refused("old_plan")
+        return Reply("early", job=operations.keep_plan(store, player_id, text, now))
     if data["move"] == "none":
         return _chat(store, player_id, data["reply"], now)
     if data["move"] == "buy":
@@ -202,18 +208,20 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
     return reply
 
 
-async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw):
+async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw, written):
     """Show the odds, roll and carry out the plan."""
     odds = operations.plan_odds(store, player_id, claims, idea, clock())
     dice = await throw_dice(store, player_id, throw, odds)
-    return operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice)
+    near = judge.near_ending(store.player(player_id)["nickname"])
+    return operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice, near, written)
 
 
-async def by_hand(store, player_id, clock, rng, throw=None):
-    """Go without writing a plan: every listed solution that the player has is used."""
+async def by_hand(store, player_id, clock, rng, throw=None, written=False):
+    """Go without the model: every listed solution that the player has is used. `written` says
+    that the player did write a plan, which the model did not read."""
     job = _working(store, player_id, clock())
     return await _go(store, player_id, operations.listed(store, job), None,
-                     judge.ready_endings(store.player(player_id)["nickname"]), 3, clock, rng, throw)
+                     judge.ready_endings(store.player(player_id)["nickname"]), 3, clock, rng, throw, written)
 
 
 def _claims(store, job, uses) -> dict:
@@ -240,7 +248,7 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
                                    task="داوری نقشه‌ی آخر")
     now = clock()
     if not answer:
-        return Reply("done", result=await by_hand(store, player_id, clock, rng, throw))
+        return Reply("done", result=await by_hand(store, player_id, clock, rng, throw, written=True))
     data, layer = answer
     if not data["allowed"]:
         return _rejected(store, player_id, operations.GO_COST, now)
@@ -248,7 +256,7 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
     claims = _claims(store, job, data["uses"])
     return Reply("done", result=await _go(
         store, player_id, claims, operations.best_idea(store, job, claims, data["ideas"]),
-        (data["success_text"], data["fail_text"]), layer, clock, rng, throw))
+        (data["success_text"], data["fail_text"]), layer, clock, rng, throw, written=True))
 
 
 async def _flee(store, job, idea, endings, layer, clock, rng, throw):

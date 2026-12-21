@@ -250,11 +250,15 @@ def _seed_solution(store, text) -> dict:
 
 
 def seed(store):
-    """Put the ready things and scenes into the city. A ready scene that changed in `seeds` is
-    brought up to date; a job that is already open keeps its own copy of the card."""
+    """Put the ready things and scenes into the city. A ready thing or scene that changed in
+    `seeds` is brought up to date, also a thing that a player named first, so that the ready
+    scenes keep their prices. A job that is already open keeps its own copy of the card."""
     with store.tx():
         for type_, name, *rest in seeds.THINGS:
-            add_thing(store, type_, name, *rest)
+            thing_id = add_thing(store, type_, name, *rest)
+            cost, strong, vehicle = (*rest, *(1, False, False)[len(rest):])
+            store.run("UPDATE things SET cost=?, strong=?, vehicle=? WHERE id=?",
+                      cost, strong, vehicle, thing_id)
         for ready in seeds.SCENES:
             obstacles = [{"name": name.lstrip("?!"), "hidden": "?" in name[:2],
                           "getaway": "!" in name[:2],

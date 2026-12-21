@@ -3,7 +3,7 @@
 A game of chaos inside Telegram, played in Persian. There is one shared city on one server, and every Telegram group is one of its neighborhoods. Players use nicknames to rob, betray and sue each other. An AI referee rates free-text plans and tells the stories.
 
 - **In a group, with buttons:** group heists with a secret betrayal, a court, city-wide events and a night newspaper.
-- **In private chat, with free text or buttons:** a player takes on an operation, such as robbing the bank. They scout, train, get tools and then write the final plan. The chance to win comes from how many obstacles they can really solve; big jobs also need days in the gym. Buying by text first shows the price. Anything a player thinks of becomes a new scene that the whole city can play.
+- **In private chat, with free text or buttons:** a player takes on an operation, such as robbing the bank. They scout, train, get tools and then write the final plan. The chance to win comes from how many obstacles they can really solve; big jobs also need days in the gym. Buying by text first shows the price. A written plan that wins pays a tenth more than going without one. A full plan that misses by one point becomes a chase, not a loss. Anything a player thinks of becomes a new scene that the whole city can play.
 
 The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
 
@@ -45,6 +45,14 @@ python3 scripts/try_operations.py
 ```
 
 This one tries operations: lazy, middling and careful plans for 10 scenes with the same tools, new goals, steps, and texts that must be refused. It passes when the careful plan beats the lazy one in at least 9 of 10 scenes. It takes some minutes, because a free model refuses many requests at once.
+
+Two smaller trials, on a city that lives only in memory:
+
+```bash
+python3 scripts/try_early.py    # which texts does the model read as a whole plan?
+python3 scripts/try_scenes.py   # careful and lazy plans for the five scenes of the first trial
+python3 scripts/try_speed.py    # how long do five game requests take, with this key and model?
+```
 
 ## Run
 
@@ -111,6 +119,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 
 ```bash
 .venv/bin/python -m pytest
+.venv/bin/python scripts/test.py   # the same, in parallel
 ```
 
 If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.

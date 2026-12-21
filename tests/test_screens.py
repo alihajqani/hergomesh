@@ -246,7 +246,7 @@ def test_a_whole_operation_by_text():
             for n, name in enumerate((*TOOLS, "زور"))]
     answer(town, {"uses": uses, "idea": None, **ENDS})
     town.dm(ME, "لباس نگهبان می‌پوشم، سوسک رو می‌ندازم، دوربین رو رنگ می‌کنم، کیسه‌ها رو کول می‌کنم و با موتور می‌رم")
-    assert "شد!" in town.sent[-1].text and me(town)["coins"] == 4800 + 1000
+    assert "شد!" in town.sent[-1].text and me(town)["coins"] == 4800 + 1100
 
 
 def test_a_new_scene_is_announced():
@@ -348,6 +348,38 @@ def test_a_chase_ends_by_itself_also_after_a_restart():
     ends = again.tick(1)
     assert ends and ends[-1].chat_id == ME and me(town)["coins"] == 6000
     assert not again.tick(1)
+
+
+def test_a_near_miss_says_that_the_police_noticed():
+    town = town_with()
+    equip(town)
+    town.store.run("UPDATE skills SET level=3 WHERE player_id=?", me(town)["id"])
+    town.app.rng = Dice(1, 1)
+    tap(town, "went")
+    text = town.sent[-1].text
+    assert "یه امتیاز کم" in text and "پلیس بو برد" in text and fa(1000) in text
+    assert words.MISSED_BY.format(fa(1)) not in text and "❌" not in text
+    assert "run" in last_buttons(town) and job(town).state == "chase"
+    tap(town, "run")
+    assert me(town)["coins"] == 6000
+
+
+def test_the_player_is_told_about_the_pay_for_writing():
+    town = town_with()
+    equip(town)
+    tap(town, "go")
+    assert "۱۰٪" in town.sent[-1].text and "went" in last_buttons(town)
+    answer(town, {"uses": [], "ideas": [], **ENDS})
+    town.app.rng = Dice(5, 5)
+    town.dm(ME, "می‌رم تو")
+    assert words.WRITTEN_PAID in town.sent[-1].text
+
+
+def test_going_without_writing_shows_no_pay_for_writing():
+    town = town_with()
+    equip(town)
+    tap(town, "went")
+    assert words.WRITTEN_PAID not in town.sent[-1].text
 
 
 def test_the_jobs_key_during_a_chase():
@@ -501,3 +533,52 @@ def test_advice_about_an_open_job_has_the_button_for_the_final_plan():
     answer(town, {"move": "none", "reply": "این نقشه‌ی نهاییه."})
     town.dm(ME, "اول می‌رم تو، بعد در می‌رم")
     assert [b.data for row in town.sent[-1].buttons for b in row] == ["go", "card"]
+
+
+# ---- a whole plan sent too early
+
+PLAN = "لباس نگهبان می‌پوشم و با موتور می‌رم"
+
+
+def sent_early(text=PLAN):
+    town = town_with()
+    answer(town, {"move": "none", "plan": True, "reply": ""})
+    town.dm(ME, text)
+    return town
+
+
+def test_an_early_plan_gets_one_button_that_runs_the_same_text():
+    town = sent_early()
+    offer = town.sent[-1]
+    assert offer.text == words.EARLY_PLAN and me(town)["energy"] == 9
+    button = f"early:{job(town).id}:1"
+    assert town.buttons(offer) == [button]
+    answer(town, {"uses": [], "ideas": [], **ENDS})
+    town.app.rng = Dice(5, 5)
+    tap(town, button)
+    assert town.referee.asked[-1][1]["plan"] == PLAN and me(town)["energy"] == 7
+    assert words.WRITTEN_PAID in town.sent[-1].text
+    assert tap(town, button) == words.REFUSED["old_plan"]
+
+
+def test_the_early_plan_button_works_after_a_restart():
+    town = sent_early()
+    button = town.buttons(town.sent[-1])[0]
+    again = Town(store=town.store, start=town.now)
+    answer(again, {"uses": [], "ideas": [], **ENDS})
+    again.tap(ME, button, chat=ME)
+    assert again.referee.asked[-1][1]["plan"] == PLAN and me(again)["energy"] == 7
+
+
+def test_the_early_plan_button_keeps_the_text_when_there_is_no_energy():
+    town = sent_early()
+    button = town.buttons(town.sent[-1])[0]
+    town.store.run("UPDATE players SET energy=1, energy_at=?", town.now)
+    tap(town, button)
+    assert town.sent[-1].text.startswith(words.REFUSED["no_energy"])
+    assert job(town).early == PLAN
+
+
+def test_a_plan_over_the_limit_is_told_to_be_shortened():
+    town = sent_early("می‌رم تو " * 70)
+    assert town.sent[-1].text == words.LONG_PLAN and town.buttons(town.sent[-1]) == ["card"]

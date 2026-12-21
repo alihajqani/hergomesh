@@ -103,3 +103,10 @@ def test_every_prompt_asks_for_one_voice():
     for prompt in (judge.GOAL_PROMPT, judge.STEP_PROMPT, judge.FINAL_PROMPT, judge.CHASE_PROMPT,
                    referee.JUDGE_PROMPT, referee.NARRATOR_PROMPT):
         assert judge.VOICE in prompt
+
+
+def test_a_step_that_is_a_whole_plan_says_so():
+    parse = judge.parse_step([0])
+    assert read(parse, move="none", plan=True)["plan"] is True
+    assert read(parse, move="none")["plan"] is False and read(parse, move="none", plan="yes")["plan"] is False
+    assert read(parse, move="scout", plan=True)["plan"] is False
