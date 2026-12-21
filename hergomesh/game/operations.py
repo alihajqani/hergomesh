@@ -1,0 +1,489 @@
+"""Operations: a job in a scene of the city, its preparation, the big moment and the chase.
+
+Every rule and number is here, and none of it needs a model. A thing a player has is named
+by a short reference: "t7" is thing 7, and "s1.0" is the secret in solution 0 of obstacle 1.
+"""
+
+import json
+import random
+from dataclasses import dataclass, field
+
+from hergomesh.game import body, world
+from hergomesh.game.city import chain_step
+from hergomesh.game.errors import Refused, check_free
+from hergomesh.game.rules import (DISASTER, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
+                                  roll, won)
+
+DAY = 86400
+JOB_SECONDS = 7 * DAY  # after the last step, so that days in the gym do not end a job
+REST_SECONDS = 7 * DAY  # before the same player can win the same scene again
+CHASE_SECONDS = 600
+STEP_COST, GO_COST = 1, 2  # energy
+SCOUT_CHANCE, GRAB_CHANCE = 70, 50
+BASE_CHANCE, PREPARED = 5, 80  # percent: with nothing, and what full preparation adds
+RUN_CHANCE, RUN_BREATH, RUN_RIDE, RUN_IDEA, RUN_MAX = 35, 10, 20, 10, 85
+UNLISTED_SKILL = 2  # the level a skill needs where the scene does not mention it
+DECOYS = 4
+
+
+@dataclass
+class Job:
+    id: int
+    player_id: int
+    scene_id: int
+    state: str  # open, chase, done or dropped
+    ends_at: float
+    card: dict
+    seen: list  # obstacles the player knows about
+    found: list = field(default_factory=list)  # references of secrets
+    hints: list = field(default_factory=list)  # solutions the player has heard of, "1.0"
+    helpers: list = field(default_factory=list)  # ids of things
+    steps: int = 0
+    chase: dict | None = None
+
+
+@dataclass
+class Step:
+    ok: bool
+    roll: tuple  # two dice
+    need: int
+    what: str | None = None  # obstacle, secret or hint
+    text: object = None  # a hint is a pair: the thing and the obstacle
+    jailed: bool = False
+
+
+@dataclass
+class Mark:
+    """How one obstacle went: solved, idea (half), weak (the skill was too low) or open."""
+    name: str
+    state: str
+    how: str | None = None
+
+
+@dataclass
+class Result:
+    chance: int
+    need: int
+    roll: tuple  # two dice
+    success: bool
+    story: str
+    layer: int
+    marks: list = field(default_factory=list)
+    reward: int = 0  # what the player carries, before the chase
+    chase: bool = False
+    caught: bool = False
+    delta: int = 0
+    links: int = 0
+    penalty: str | None = None
+    action_id: int | None = None
+    target_id: int | None = None
+    bounty: int = 0
+    doubled: bool = False  # a double six for a plan that was at least half prepared
+
+
+# ---- jobs in the database
+
+def _job(row) -> Job:
+    return Job(row["id"], row["player_id"], row["scene_id"], row["state"], row["ends_at"],
+               **json.loads(row["data"]))
+
+
+def _data(job) -> str:
+    return json.dumps({name: getattr(job, name) for name in
+                       ("card", "seen", "found", "hints", "helpers", "steps", "chase")},
+                      ensure_ascii=False)
+
+
+def touch(store, player_id, now):
+    """A step was taken: the open job of this player lasts another week."""
+    store.run("UPDATE jobs SET ends_at=? WHERE player_id=? AND state='open' AND ends_at>?",
+              now + JOB_SECONDS, player_id, now)
+
+
+def _save(store, job, won=False):
+    store.run("UPDATE jobs SET state=?, ends_at=?, data=?, won=? WHERE id=?",
+              job.state, job.ends_at, _data(job), won, job.id)
+
+
+def current(store, player_id, now) -> Job | None:
+    """The job this player is busy with. An old one is dropped on the way."""
+    row = store.one("SELECT * FROM jobs WHERE player_id=? AND state IN ('open', 'chase')", player_id)
+    if row and row["state"] == "open" and row["ends_at"] <= now:
+        store.run("UPDATE jobs SET state='dropped' WHERE id=?", row["id"])
+        return None
+    return _job(row) if row else None
+
+
+def _open(store, player_id, now) -> Job:
+    """The job of a player who may work on it now."""
+    check_free(store.player(player_id), now)
+    job = current(store, player_id, now)
+    if not job:
+        raise Refused("no_job")
+    if job.state == "chase":
+        raise Refused("in_chase")
+    return job
+
+
+def may_start(store, player_id, scene_id, now):
+    check_free(store.player(player_id), now)
+    if current(store, player_id, now):
+        raise Refused("job_open")
+    scene = world.scene(store, scene_id)
+    if not scene or scene["hidden"]:
+        raise Refused("unknown_scene")
+    if store.one("SELECT 1 FROM jobs WHERE player_id=? AND scene_id=? AND won=1 AND ends_at>?",
+                 player_id, scene_id, now - REST_SECONDS):
+        raise Refused("won_recently")
+
+
+def start(store, player_id, scene_id, now) -> Job:
+    may_start(store, player_id, scene_id, now)
+    card = world.card(store, scene_id)
+    seen = [i for i, obstacle in enumerate(card["obstacles"]) if not obstacle["hidden"]]
+    job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen)
+    with store.tx():
+        body.spend_energy(store, player_id, STEP_COST, now)
+        job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
+                           " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
+                           _data(job), now).lastrowid
+    return job
+
+
+def drop(store, player_id, now):
+    job = current(store, player_id, now)
+    if not job:
+        raise Refused("no_job")
+    if job.state == "chase":
+        raise Refused("in_chase")
+    store.run("UPDATE jobs SET state='dropped' WHERE id=?", job.id)
+
+
+# ---- what the player has
+
+def have(store, job) -> dict:
+    """Everything that can solve something, by its reference."""
+    things = {}
+    for row in body.tools(store, job.player_id):
+        things[f"t{row['id']}"] = {"type": "tool", "name": row["name"]}
+    for row in body.skills(store, job.player_id):
+        if row["level"]:
+            things[f"t{row['id']}"] = {"type": "skill", "name": row["name"], "level": row["level"]}
+    for thing_id in job.helpers:
+        things[f"t{thing_id}"] = {"type": "helper", "name": world.thing(store, thing_id)["name"]}
+    for ref in job.found:
+        obstacle, solution = map(int, ref[1:].split("."))
+        things[ref] = {"type": "secret",
+                       "name": job.card["obstacles"][obstacle]["solutions"][solution]["text"]}
+    return things
+
+
+def _refs(job, index):
+    """(reference, solution) for each way the scene lists for this obstacle."""
+    for place, solution in enumerate(job.card["obstacles"][index]["solutions"]):
+        secret = solution["type"] == "secret"
+        yield (f"s{index}.{place}" if secret else f"t{solution['id']}"), solution
+
+
+def is_listed(job, index, ref) -> bool:
+    return index < len(job.card["obstacles"]) and ref in dict(_refs(job, index))
+
+
+def _strong_enough(thing, level) -> bool:
+    return thing["type"] != "skill" or thing["level"] >= level
+
+
+def listed(store, job) -> dict:
+    """The claims of a player who does not write a plan; tools come last, because they wear."""
+    things, claims = have(store, job), {}
+    order = ("secret", "skill", "helper", "tool")
+    for index in range(len(job.card["obstacles"])):
+        fitting = [(order.index(solution["type"]), ref) for ref, solution in _refs(job, index)
+                   if ref in things and _strong_enough(things[ref], solution.get("level", 1))]
+        if fitting:
+            claims[index] = min(fitting)[1]
+    return claims
+
+
+# ---- preparing
+
+def _try(store, job, percent, now, rng, dice) -> Step:
+    """Pay for a step and roll for it. `dice` are the dice that Telegram rolled, if any."""
+    body.spend_energy(store, job.player_id, STEP_COST, now)
+    job.ends_at = now + JOB_SECONDS
+    dice, need = dice or roll(rng), needed(percent)
+    step = Step(won(dice, need), dice, need, jailed=dice == DISASTER)
+    if step.jailed:
+        _jail(store, job.player_id, now)
+    job.steps += 1
+    return step
+
+
+def _jail(store, player_id, now):
+    store.run("UPDATE players SET jail_until=? WHERE id=?", now + JAIL_SECONDS, player_id)
+
+
+def _to_find(store, job, obstacle=None):
+    """What a scout would find next: (what, its place in the job, the text)."""
+    obstacles = job.card["obstacles"]
+    places = [obstacle] if obstacle in job.seen else job.seen
+    for index in [] if obstacle in job.seen else range(len(obstacles)):
+        if index not in job.seen:
+            return "obstacle", index, obstacles[index]["name"]
+    for index in places:
+        for ref, solution in _refs(job, index):
+            if solution["type"] == "secret" and ref not in job.found:
+                return "secret", ref, solution["text"]
+    owned = have(store, job)
+    for index in places:
+        for place, (ref, solution) in enumerate(_refs(job, index)):
+            hint = f"{index}.{place}"
+            if solution["type"] != "secret" and hint not in job.hints and ref not in owned:
+                return "hint", hint, (world.thing(store, solution["id"])["name"],
+                                      obstacles[index]["name"])
+    return _to_find(store, job) if obstacle in job.seen else None
+
+
+def scout_odds(store, player_id, now, obstacle=None) -> Odds:
+    """What a scout needs; refused, like the scout, when there is nothing left to find."""
+    if not _to_find(store, _open(store, player_id, now), obstacle):
+        raise Refused("nothing_left")
+    return Odds(needed(SCOUT_CHANCE))
+
+
+def scout(store, player_id, now, rng, obstacle=None, dice=None) -> Step:
+    job = _open(store, player_id, now)
+    finding = _to_find(store, job, obstacle)
+    if not finding:
+        raise Refused("nothing_left")
+    with store.tx():
+        step = _try(store, job, SCOUT_CHANCE, now, rng, dice)
+        if step.ok:
+            step.what, place, step.text = finding
+            {"obstacle": job.seen, "secret": job.found, "hint": job.hints}[step.what].append(place)
+            job.seen.sort()
+        _save(store, job)
+    return step
+
+
+def _wanted(store, job, thing_id, types):
+    thing = world.thing(store, thing_id)
+    if not thing or thing["type"] not in types:
+        raise Refused("unknown_thing")
+    if f"t{thing_id}" in have(store, job):
+        raise Refused("have_it")
+    return thing
+
+
+def buy(store, player_id, thing_id, now):
+    """Buy a tool or hire a helper; returns the thing."""
+    job = _open(store, player_id, now)
+    thing = _wanted(store, job, thing_id, ("tool", "helper"))
+    with store.tx():
+        body.spend_energy(store, player_id, STEP_COST, now)
+        body.spend_coins(store, player_id, world.COSTS[thing["cost"]])
+        job.ends_at = now + JOB_SECONDS
+        if thing["type"] == "tool":
+            body.give_tool(store, player_id, thing_id)
+        else:
+            job.helpers.append(thing_id)
+        job.steps += 1
+        _save(store, job)
+    return thing
+
+
+def grab_odds(store, player_id, thing_id, now) -> Odds:
+    """What grabbing needs; refused, like the grab, when a known tool cannot be taken.
+    `thing_id` is None for a thing that the city does not know yet."""
+    job = _open(store, player_id, now)
+    if thing_id is not None:
+        _wanted(store, job, thing_id, ("tool",))
+    return Odds(needed(GRAB_CHANCE))
+
+
+def grab(store, player_id, thing_id, now, rng, dice=None) -> Step:
+    """Get a tool without paying."""
+    job = _open(store, player_id, now)
+    _wanted(store, job, thing_id, ("tool",))
+    with store.tx():
+        step = _try(store, job, GRAB_CHANCE, now, rng, dice)
+        if step.ok:
+            body.give_tool(store, player_id, thing_id)
+        _save(store, job)
+    return step
+
+
+def shelf(store, job) -> list:
+    """Tools and helpers for the known obstacles, between some that are of no use here."""
+    useful, all_used = set(), set()
+    for index, obstacle in enumerate(job.card["obstacles"]):
+        ids = {s["id"] for s in obstacle["solutions"] if s["type"] in ("tool", "helper")}
+        all_used |= ids
+        if index in job.seen:
+            useful |= ids
+    shuffled = random.Random(job.id)  # the same list every time the shop is opened
+    others = [row["id"] for row in store.all(
+        "SELECT id FROM things WHERE type IN ('tool', 'helper') ORDER BY id") if row["id"] not in all_used]
+    decoys = shuffled.sample(others, min(DECOYS, len(others)))
+    order = sorted(useful | set(decoys), key=lambda i: random.Random(job.id * 10_007 + i).random())
+    return [world.thing(store, thing_id) for thing_id in order]
+
+
+# ---- the big moment
+
+def chance(halves, obstacles) -> int:
+    """Percent, for this many solved half-obstacles, rounded down to five."""
+    return (BASE_CHANCE + PREPARED * halves // (2 * obstacles)) // 5 * 5
+
+
+def _marks(store, job, claims, idea) -> tuple:
+    """How each obstacle goes, and the references that really helped."""
+    things, names = have(store, job), [o["name"] for o in job.card["obstacles"]]
+    marks = [Mark(name, "open") for name in names]
+    used = set()
+
+    def settle(index, ref, level):
+        if _strong_enough(things[ref], level):
+            marks[index] = Mark(names[index], "solved", things[ref]["name"])
+            used.add(ref)
+        else:
+            marks[index] = Mark(names[index], "weak", things[ref]["name"])
+
+    claims = {i: ref for i, ref in claims.items() if ref in things and 0 <= i < len(names)}
+    loose = []
+    for index, ref in claims.items():
+        solution = dict(_refs(job, index)).get(ref)
+        if solution:
+            settle(index, ref, solution.get("level", 1))
+        else:
+            loose.append((index, ref))
+    for index, ref in loose:  # not in the scene, but the referee finds that it would work, once
+        obstacle = job.card["obstacles"][index]
+        if ref in used:
+            continue
+        if not world.trained(obstacle):
+            settle(index, ref, UNLISTED_SKILL)
+        elif things[ref]["type"] == "skill":  # only another skill, as good as the listed ones
+            settle(index, ref, min(s["level"] for s in obstacle["solutions"]))
+    if (idea is not None and 0 <= idea < len(names) and marks[idea].state != "solved"
+            and not world.trained(job.card["obstacles"][idea])):
+        marks[idea] = Mark(names[idea], "idea")
+    return marks, used
+
+
+def best_idea(store, job, claims, ideas):
+    """The first clever thought that helps: only one counts, and a solved obstacle needs none."""
+    for idea in ideas:
+        marks = _marks(store, job, claims, idea)[0]
+        if idea < len(marks) and marks[idea].state == "idea":
+            return idea
+    return None
+
+
+def _weigh(store, job, claims, idea):
+    """The marks, the references that helped, the solved halves and the odds of a plan."""
+    marks, used = _marks(store, job, claims, idea)
+    halves = sum({"solved": 2, "idea": 1}.get(mark.state, 0) for mark in marks)
+    return marks, used, halves, Odds(needed(chance(halves, len(marks))), marks)
+
+
+def plan_odds(store, player_id, claims, idea, now) -> Odds:
+    """How a plan stands before the dice: shown to the player while they roll."""
+    return _weigh(store, _open(store, player_id, now), claims, idea)[3]
+
+
+def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None) -> Result:
+    """Carry out the plan. `claims` says which reference is used for which obstacle, and `idea`
+    is an obstacle that a clever thought alone may half solve. `dice` are the dice that
+    Telegram rolled; without them the game rolls."""
+    job = _open(store, player_id, now)
+    obstacles = job.card["obstacles"]
+    marks, used, halves, odds = _weigh(store, job, claims, idea)
+    with store.tx():
+        body.spend_energy(store, player_id, GO_COST, now)
+        rolled = dice or roll(rng)
+        result = Result(odds.chance, odds.need, rolled, won(rolled, odds.need), endings[0], layer, marks)
+        things = {int(ref[1:]) for ref in used if ref[0] == "t"}
+        ride = (any(row["vehicle"] for row in body.tools(store, player_id))
+                or any(o["getaway"] and mark.state == "solved" for o, mark in zip(obstacles, marks)))
+        body.use_tools(store, player_id, things, lost=not result.success)
+        job.seen = list(range(len(obstacles)))
+        if not result.success:
+            result.story = endings[1]
+            job.helpers = [h for h in job.helpers if h not in things]
+            if rolled == DISASTER or rng.randrange(100) < JAIL_CHANCE:
+                result.penalty = "jail"
+                _jail(store, player_id, now)
+            _save(store, job)
+            _record(store, job, result, now)
+            return result
+        result.reward = world.TIERS[job.card["tier"]][2]
+        if rolled == LEGEND and halves >= len(obstacles):
+            result.reward *= 2
+            result.doubled = True
+        if all(mark.state == "solved" for mark in marks):
+            _pay(store, job, result, now)
+        else:
+            result.chase = True
+            job.state, job.ends_at = "chase", now + CHASE_SECONDS
+            job.chase = {"reward": result.reward, "ride": ride, "story": result.story}
+            _save(store, job)
+    return result
+
+
+def _record(store, job, result, now):
+    result.action_id = store.run(
+        "INSERT INTO actions(player_id, kind, success, delta, story, layer, created_at)"
+        " VALUES(?,?,?,?,?,?,?)", job.player_id, job.card["kind"], result.success, result.delta,
+        result.story, result.layer, now).lastrowid
+
+
+def _pay(store, job, result, now):
+    """The end of a won job."""
+    player = store.player(job.player_id)
+    result.links = chain_step(store, player["neighborhood_id"], now)
+    result.delta = result.reward + result.reward * chain_bonus(result.links) // 100
+    if result.caught:
+        result.delta //= 2
+    store.run("UPDATE players SET coins=coins+?, thefts=thefts+? WHERE id=?",
+              result.delta, int(job.card["kind"] == "theft"), job.player_id)
+    job.state, job.ends_at = "done", now
+    _save(store, job, won=True)
+    _record(store, job, result, now)
+
+
+# ---- the chase
+
+def _chased(store, job_id):
+    row = store.one("SELECT * FROM jobs WHERE id=? AND state='chase'", job_id)
+    if not row:
+        raise Refused("no_job")
+    return _job(row)
+
+
+def flight_odds(store, job_id, idea) -> Odds:
+    """What getting away needs: breath, a ride and a good idea help."""
+    job = _chased(store, job_id)
+    breath = body.level(store, job.player_id, world.find_thing(store, "skill", "نفس")["id"])
+    return Odds(needed(min(RUN_MAX, RUN_CHANCE + RUN_BREATH * breath + RUN_RIDE * job.chase["ride"]
+                           + RUN_IDEA * bool(idea))))
+
+
+def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
+    """Get away with the loot, or lose half of it and go to jail."""
+    job, odds = _chased(store, job_id), flight_odds(store, job_id, idea)
+    with store.tx():
+        rolled = dice or roll(rng)
+        result = Result(odds.chance, odds.need, rolled, True, "", layer, reward=job.chase["reward"],
+                        caught=not won(rolled, odds.need))
+        result.story = f"{job.chase['story']}\n{endings[result.caught]}"
+        if result.caught:
+            result.penalty = "jail"
+            _jail(store, job.player_id, now)
+        _pay(store, job, result, now)
+    return result
+
+
+def overdue(store, now) -> list:
+    """Chases whose time is over."""
+    return store.all("SELECT id, player_id FROM jobs WHERE state='chase' AND ends_at<=? ORDER BY id", now)

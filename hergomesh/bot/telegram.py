@@ -1,0 +1,241 @@
+"""The aiogram layer: Telegram updates go to the App, and its messages go back.
+
+The only module that imports aiogram. Messages are sent without a parse mode, so
+nothing a player or the model writes can change their formatting.
+"""
+
+import asyncio
+import logging
+from contextlib import suppress
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
+                                TelegramRetryAfter, TelegramServerError)
+from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
+                           BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated,
+                           InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message,
+                           ReplyKeyboardMarkup)
+
+from hergomesh.bot import texts
+from hergomesh.bot.controller import App
+from hergomesh.bot.messages import Edit, Popup, Roll, Send
+from hergomesh.referee import Referee
+from hergomesh.store import Store
+
+log = logging.getLogger(__name__)
+
+TICK_EVERY = 3
+LONGEST_FLOOD_WAIT = 60
+RETRY_AFTER = (1, 5)  # seconds before the second and the third try
+PER_SECOND = 25  # Telegram allows a bot about 30 messages a second
+ANSWER_WITHIN = 5  # Telegram forgets a tap after some seconds
+FINISH_PLANS = 30  # seconds that running plans get when the bot stops
+FINISH_TICKS = 10
+GROUPS = {"group", "supergroup"}
+
+
+def markup(rows):
+    if not rows:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=b.text, callback_data=b.data, url=b.url) for b in row]
+        for row in rows])
+
+
+def keyboard(rows):
+    """The keys under the text box of a private chat."""
+    return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=key) for key in row] for row in rows],
+                               resize_keyboard=True, is_persistent=True)
+
+
+class Outbox:
+    """Delivers the App's messages. Returns the message id, or the number of a die,
+    or None if it was not delivered."""
+
+    def __init__(self, bot, sleep=asyncio.sleep):
+        self.bot = bot
+        self.sleep = sleep
+        self._next = 0.0  # when the next request may start
+        self._edits = {}  # (chat, message) -> its lock and the newest edit
+
+    async def __call__(self, message):
+        if not isinstance(message, Edit):
+            return await self._try(message)
+        key = (message.chat_id, message.message_id)
+        lock = self._edits[key][0] if key in self._edits else asyncio.Lock()
+        self._edits[key] = (lock, message)
+        try:
+            async with lock:  # edits of one message go out in order
+                return await self._try(message)
+        finally:
+            if key in self._edits and self._edits[key][1] is message:
+                del self._edits[key]
+
+    def _replaced(self, message):
+        """A newer edit of the same message is waiting, so this one is out of date."""
+        if not isinstance(message, Edit):
+            return False
+        newest = self._edits.get((message.chat_id, message.message_id))
+        return newest is not None and newest[1] is not message
+
+    async def _try(self, message):
+        for pause in (*RETRY_AFTER, None):
+            await self._turn()
+            if self._replaced(message):
+                return message.message_id
+            try:
+                return await self._deliver(message)
+            except TelegramRetryAfter as flood:
+                error, wait = flood, min(flood.retry_after, LONGEST_FLOOD_WAIT)
+            except (TelegramNetworkError, TelegramServerError, ClientDecodeError) as outage:
+                error, wait = outage, pause
+            except AiogramError as refusal:
+                error, pause = refusal, None
+            if pause is None:
+                log.warning("a message was not delivered: %s", error)
+                return None
+            await self.sleep(wait)
+
+    async def _turn(self):
+        """Spread requests out, so that a message to every group does not hit the limit."""
+        now = asyncio.get_running_loop().time()
+        start = max(self._next, now)
+        self._next = start + 1 / PER_SECOND
+        if start > now:
+            await self.sleep(start - now)
+
+    async def _deliver(self, message):
+        if isinstance(message, Roll):
+            sent = await self.bot.send_dice(message.chat_id, emoji="🎲")
+            return sent.dice.value
+        if isinstance(message, Send):
+            below = keyboard(message.keys) if message.keys else markup(message.buttons)
+            sent = await self.bot.send_message(message.chat_id, message.text, reply_markup=below)
+            return sent.message_id
+        await self.bot.edit_message_text(text=message.text, chat_id=message.chat_id,
+                                         message_id=message.message_id,
+                                         reply_markup=markup(message.buttons))
+        return message.message_id
+
+
+async def _group_message(app, bot, message):
+    # An admin who hides their name writes as the group itself.
+    anonymous_admin = (message.sender_chat is not None
+                       and message.sender_chat.id == message.chat.id)
+    if not anonymous_admin and message.from_user.is_bot:
+        return  # other bots, and people who write as a channel
+    command = message.text.split()[0].partition("@")[0].lower()
+    is_admin = anonymous_admin
+    if anonymous_admin and command == "/here":
+        return  # there is no player behind this message
+    if command == "/settings" and not anonymous_admin:
+        try:
+            member = await bot.get_chat_member(message.chat.id, message.from_user.id)
+            is_admin = member.status in ("creator", "administrator")
+        except AiogramError as error:
+            log.warning("could not check for an admin: %s", error)
+    await app.group_message(message.chat.id, message.from_user.id, message.text, is_admin)
+
+
+def _inside(member):
+    if member.status == "restricted":
+        return member.is_member
+    return member.status not in ("left", "kicked")
+
+
+def dispatcher(app) -> Dispatcher:
+    router = Router()
+
+    @router.message(F.migrate_to_chat_id)
+    async def upgraded(message: Message):
+        await app.chat_moved(message.chat.id, message.migrate_to_chat_id)
+
+    @router.message(F.chat.type == "private", F.text)
+    async def private(message: Message):
+        await app.private_message(message.from_user.id, message.text)
+
+    @router.message(F.chat.type.in_(GROUPS), F.from_user, F.text.startswith("/"))
+    async def group(message: Message, bot: Bot):
+        await _group_message(app, bot, message)
+
+    @router.callback_query(F.data, F.message)
+    async def tap(query: CallbackQuery):
+        work = asyncio.create_task(app.callback(query.message.chat.id, query.from_user.id,
+                                                query.data, query.message.message_id))
+        done, _ = await asyncio.wait({work}, timeout=ANSWER_WITHIN)
+        popup = work.result() if done else Popup(texts.WORKING)
+        try:
+            await query.answer(popup.text or None, show_alert=popup.alert and bool(popup.text))
+        except AiogramError as error:  # for example: the tap is too old to answer
+            log.warning("a tap was not answered: %s", error)
+        popup = await work
+        if popup.after:
+            await popup.after
+
+    @router.my_chat_member(F.chat.type.in_(GROUPS))
+    async def membership(update: ChatMemberUpdated):
+        was, now = _inside(update.old_chat_member), _inside(update.new_chat_member)
+        if now and not was:
+            await app.bot_added(update.chat.id)
+        elif was and not now:
+            app.bot_removed(update.chat.id)
+
+    result = Dispatcher()
+    result.include_router(router)
+    return result
+
+
+async def _tick(app):
+    try:
+        await app.tick()
+    except Exception:
+        log.exception("tick failed")
+
+
+async def tick_forever(app, every=TICK_EVERY, finish=FINISH_TICKS):
+    """Start a tick every few seconds. A slow one does not hold back the next.
+
+    When it is cancelled, the running ticks get `finish` seconds to send what they decided.
+    """
+    running = set()
+    try:
+        while True:
+            task = asyncio.create_task(_tick(app))
+            running.add(task)
+            task.add_done_callback(running.discard)
+            await asyncio.sleep(every)
+    finally:
+        if running:
+            await asyncio.wait(running, timeout=finish)
+        for task in running:
+            task.cancel()
+
+
+def _menu(commands):
+    return [BotCommand(command=name, description=text) for name, text in commands]
+
+
+async def run(config, session=None, journal=None):
+    bot = Bot(config.bot_token, session=session)
+    try:
+        me = await bot.get_me()
+        store = Store(config.db_path)
+        referee = Referee(config.providers, concurrency=config.llm_concurrency,
+                          usage=store.bump_usage, journal=journal)
+        app = App(store, referee, Outbox(bot), me.username, config.owner_id,
+                  config.news_channel_id, journal=journal)
+        await bot.set_my_commands(_menu(texts.PRIVATE_MENU),
+                                  scope=BotCommandScopeAllPrivateChats())
+        await bot.set_my_commands(_menu(texts.GROUP_MENU), scope=BotCommandScopeAllGroupChats())
+        await app.recover()
+        clock = asyncio.create_task(tick_forever(app))
+        try:
+            # The session stays open for the last messages; it is closed below.
+            await dispatcher(app).start_polling(bot, close_bot_session=False,
+                                                tasks_shutdown_timeout=FINISH_PLANS)
+        finally:
+            clock.cancel()
+            with suppress(asyncio.CancelledError):
+                await clock
+    finally:
+        await bot.session.close()

@@ -1,0 +1,323 @@
+"""The screens of an operation: the job card, the gym, the shop, the result and the chase.
+
+A part of `App`. A button changes the message it sits under; a text gets a message of its own,
+which first says that the referee is thinking.
+"""
+
+import logging
+
+from hergomesh import stats
+from hergomesh.bot import texts
+from hergomesh.bot.messages import Button, Popup
+from hergomesh.game import body, freetext, operations, world
+from hergomesh.game.errors import Refused, check_free
+
+log = logging.getLogger(__name__)
+
+BUTTONS = {"scene": (int,), "card": (), "scout": (), "gym": (), "train": (int,), "coach": (int,),
+           "shop": (), "item": (int,), "buy": (int,), "grab": (int,), "go": (), "went": (), "run": (),
+           "drop": (), "flag": (int,)}
+OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
+
+
+class Screens:
+    # ---- what is on offer
+
+    def _offered_scenes(self, player_id):
+        """One small, one middle and one big scene that this player can start."""
+        rows = self.store.all(
+            "SELECT id, tier, card FROM scenes WHERE hidden=0 AND id NOT IN"
+            " (SELECT scene_id FROM jobs WHERE player_id=? AND won=1 AND ends_at>?) ORDER BY id",
+            player_id, self.clock() - operations.REST_SECONDS)
+        groups = [[row["id"] for row in rows if row["tier"] in tiers] for tiers in OFFERS]
+        return [(scene_id, world.card(self.store, scene_id))
+                for scene_id in (self.names.choice(group) for group in groups if group)]
+
+    def _scene_rows(self, offers):
+        return [(Button(texts.scene_button(card), f"scene:{scene_id}"),) for scene_id, card in offers]
+
+    async def _no_model(self, tg_id, message_id, player_id):
+        """The model did not answer: the same things can be done with buttons."""
+        job = operations.current(self.store, player_id, self.clock())
+        if job:
+            await self._show_card(tg_id, message_id, job, texts.NO_MODEL_STEP)
+            return
+        offers = self._offered_scenes(player_id)
+        await self._finish(tg_id, message_id, f"{texts.NO_MODEL_GOAL}\n{texts.scenes(offers)}",
+                           self._scene_rows(offers))
+
+    # ---- the job card
+
+    async def _show_card(self, tg_id, message_id, job, note="", rows=()):
+        if job.state == "chase":
+            await self._finish(tg_id, message_id, texts.chase(job, self.clock()), self._chase_rows())
+            return
+        player = self.store.player(job.player_id)
+        text = texts.card(job, operations.listed(self.store, job), operations.have(self.store, job),
+                          {t["id"]: t["name"] for t in self.store.all("SELECT id, name FROM things")},
+                          player["coins"], self.store.energy(player["id"], self.clock()))
+        await self._finish(tg_id, message_id, f"{note}\n\n{text}" if note else text, (
+            *rows,
+            (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),
+            (Button(texts.BUTTON_SHOP, "shop"), Button(texts.BUTTON_GO, "go")),
+            (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))))
+
+    def _chase_rows(self):
+        return ((Button(texts.BUTTON_RUN, "run"),),)
+
+    def _job(self, player_id):
+        job = operations.current(self.store, player_id, self.clock())
+        if not job:
+            raise Refused("no_job")
+        return job
+
+    def _card_after(self, tap, note="", jailed=False):
+        """Show the card in the message that was tapped."""
+        rows = self._escape_rows(tap.player["id"]) if jailed else ()
+        return Popup(after=self._show_card(tap.chat_id, tap.message_id, self._job(tap.player["id"]),
+                                           note, rows))
+
+    async def _on_scene(self, tap, scene_id):
+        operations.start(self.store, tap.player["id"], scene_id, self.clock())
+        return self._card_after(tap)
+
+    async def _on_card(self, tap):
+        return self._card_after(tap)
+
+    async def _on_scout(self, tap):
+        player_id = tap.player["id"]
+        odds = operations.scout_odds(self.store, player_id, self.clock())
+        return self._lucky(tap, odds, lambda dice: texts.scouted(
+            operations.scout(self.store, player_id, self.clock(), self.rng, dice=dice)))
+
+    def _lucky(self, tap, odds, act):
+        """A step that needs luck: the card turns into the odds, the dice fall under it, and the
+        card comes again below them. `act` is given the dice and returns the note of the step."""
+        player_id = tap.player["id"]
+        if player_id in self.store.busy:
+            raise Refused("busy")
+
+        async def roll():
+            throw = self._thrower(tap.chat_id, tap.message_id, texts.step_rolling)
+            try:
+                note = act(await freetext.throw_dice(self.store, player_id, throw, odds))
+            except Refused as refused:
+                await self._send(tap.chat_id, texts.REFUSED[refused.code], ((Button(texts.BUTTON_CARD, "card"),),))
+                return
+            jailed = self.store.player(player_id)["jail_until"] > self.clock()
+            await self._show_card(tap.chat_id, None, self._job(player_id), note,
+                                  self._escape_rows(player_id) if jailed else ())
+        return Popup(after=roll())
+
+    async def _on_drop(self, tap):
+        operations.drop(self.store, tap.player["id"], self.clock())
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.DROPPED,
+                                        ((Button(texts.BUTTON_AGAIN, "jobs"),),)))
+
+    async def _on_flag(self, tap, scene_id):
+        scene = world.scene(self.store, scene_id)
+        if not scene:
+            raise Refused("unknown_scene")
+        first = not self.store.one("SELECT 1 FROM scene_reports WHERE scene_id=?", scene_id)
+        world.report_scene(self.store, scene_id, tap.player["id"])
+        if first and self.owner_id:
+            await self._send(self.owner_id, texts.scene_report(scene_id, world.card(self.store, scene_id)))
+        return texts.REPORTED
+
+    # ---- the gym
+
+    def _gym(self, player_id, note=""):
+        now = self.clock()
+        known = {row["id"]: row for row in body.skills(self.store, player_id)}
+        job = operations.current(self.store, player_id, now)
+        for index in job.seen if job else ():
+            for solution in job.card["obstacles"][index]["solutions"]:
+                if solution["type"] == "skill":
+                    known.setdefault(solution["id"], {
+                        "id": solution["id"], "name": world.thing(self.store, solution["id"])["name"],
+                        "level": 0, "progress": 0})
+        rows = []
+        for row in known.values():
+            if row["level"] < body.TOP_LEVEL:
+                cost = body.COACH_COST * (row["level"] + 1)
+                rows.append((Button(texts.train_button(row["name"]), f"train:{row['id']}"),
+                             Button(texts.coach_button(cost), f"coach:{row['id']}")))
+        if job:
+            rows.append((Button(texts.BUTTON_CARD, "card"),))
+        return texts.gym(list(known.values()), note), rows
+
+    def _gym_after(self, tap, note=""):
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, *self._gym(tap.player["id"], note)))
+
+    async def _on_gym(self, tap):
+        return self._gym_after(tap)
+
+    async def _on_train(self, tap, thing_id):
+        result = body.train(self.store, tap.player["id"], thing_id, self.clock())
+        operations.touch(self.store, tap.player["id"], self.clock())
+        return self._gym_after(tap, texts.trained(world.thing(self.store, thing_id)["name"], result))
+
+    async def _on_coach(self, tap, thing_id):
+        level = body.coach(self.store, tap.player["id"], thing_id, self.clock())
+        operations.touch(self.store, tap.player["id"], self.clock())
+        return self._gym_after(tap, texts.coached(world.thing(self.store, thing_id)["name"], level))
+
+    # ---- the shop
+
+    def _open_job(self, player_id):
+        job = self._job(player_id)
+        if job.state == "chase":
+            raise Refused("in_chase")
+        return job
+
+    async def _on_shop(self, tap):
+        job = self._open_job(tap.player["id"])
+        owned, hinted = operations.have(self.store, job), set()
+        for hint in job.hints:
+            obstacle, place = map(int, hint.split("."))
+            hinted.add(job.card["obstacles"][obstacle]["solutions"][place]["id"])
+        rows = [(Button(texts.item_button(thing, f"t{thing['id']}" in owned, thing["id"] in hinted),
+                        f"item:{thing['id']}"),) for thing in operations.shelf(self.store, job)]
+        rows.append((Button(texts.BUTTON_CARD, "card"),))
+        return Popup(after=self._finish(tap.chat_id, tap.message_id,
+                                        texts.shop(self.store.player(job.player_id)["coins"]), rows))
+
+    def _offer(self, thing, coins, back=None):
+        """A thing with its price, and the buttons to buy it, get it free, or go back."""
+        choices = [Button(texts.buy_button(thing), f"buy:{thing['id']}")]
+        if thing["type"] == "tool":
+            choices.append(Button(texts.BUTTON_GRAB, f"grab:{thing['id']}"))
+        return texts.item(thing, coins), (tuple(choices), (back or Button(texts.BUTTON_CARD, "card"),))
+
+    async def _on_item(self, tap, thing_id):
+        self._open_job(tap.player["id"])
+        thing = world.thing(self.store, thing_id)
+        if not thing or thing["type"] == "skill":
+            raise Refused("unknown_thing")
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, *self._offer(
+            thing, tap.player["coins"], Button(texts.BUTTON_BACK, "shop"))))
+
+    async def _on_buy(self, tap, thing_id):
+        thing = operations.buy(self.store, tap.player["id"], thing_id, self.clock())
+        return self._card_after(tap, texts.bought(thing))
+
+    async def _on_grab(self, tap, thing_id):
+        player_id = tap.player["id"]
+        odds = operations.grab_odds(self.store, player_id, thing_id, self.clock())
+        return self._lucky(tap, odds, lambda dice: texts.grabbed(
+            world.thing(self.store, thing_id),
+            operations.grab(self.store, player_id, thing_id, self.clock(), self.rng, dice=dice)))
+
+    # ---- the big moment
+
+    async def _on_go(self, tap):
+        job = self._open_job(tap.player["id"])
+        check_free(self.store.player(job.player_id), self.clock())
+        self._asked[tap.chat_id] = "go"
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.ASK_GO, (
+            (Button(texts.BUTTON_WENT, "went"),), (Button(texts.BUTTON_CARD, "card"),))))
+
+    async def _on_went(self, tap):
+        player_id = tap.player["id"]
+        if player_id in self.store.busy:
+            raise Refused("busy")
+        self._open_job(player_id)
+        return Popup(after=self._play(tap.chat_id, player_id, lambda throw: freetext.by_hand(
+            self.store, player_id, self.clock, self.rng, throw)))
+
+    async def _on_run(self, tap):
+        player_id = tap.player["id"]
+        job = self._job(player_id)
+        if player_id in self.store.busy:
+            raise Refused("busy")
+        return Popup(after=self._play(tap.chat_id, player_id, lambda throw: freetext.run(
+            self.store, job, self.clock, self.rng, throw), fleeing=True))
+
+    def _rolling_words(self, fleeing, before=""):
+        """The text above the dice of a final plan or of a flight."""
+        words = texts.flee_rolling if fleeing else texts.operation_rolling
+        return lambda odds: f"{before}{words(odds)}"
+
+    async def _play(self, tg_id, player_id, play, fleeing=False, before=""):
+        """Roll the dice of a plan or a flight in new messages, then show what happened."""
+        try:
+            result = await play(self._thrower(tg_id, None, self._rolling_words(fleeing, before)))
+        except Refused as refused:
+            await self._send(tg_id, texts.REFUSED[refused.code])
+            return
+        await self._show_result(tg_id, None, player_id, result, fleeing)
+
+    async def _show_result(self, tg_id, message_id, player_id, result, fleeing=False):
+        """What happened, under the dice."""
+        await self._finish(tg_id, message_id, *self._result(player_id, result, fleeing))
+        if result.action_id:
+            await self._after_plan(player_id, result)
+
+    def _result(self, player_id, result, fleeing):
+        """The text and the buttons of a result."""
+        text = texts.flee_result(result) if fleeing else texts.operation_result(result)
+        if result.chase:
+            return text, self._chase_rows()
+        back = () if result.success else ((Button(texts.BUTTON_CARD, "card"),),)
+        return text, (*self._escape_rows(player_id), *back, *self._story_buttons(result.action_id))
+
+    async def _end_chases(self, now):
+        """Players who did not answer in time run without a plan."""
+        for row in operations.overdue(self.store, now):
+            if row["player_id"] in self.store.busy:
+                continue  # the referee is reading the answer
+            player = self.store.player(row["player_id"])
+            job = operations.current(self.store, player["id"], now)
+            if not job or job.id != row["id"]:
+                continue  # another tick got here while this one was sending
+            await self._play(player["tg_id"], player["id"], lambda throw: freetext.run(
+                self.store, job, self.clock, self.rng, throw), fleeing=True, before=f"{texts.TOO_LATE}\n\n")
+
+    # ---- free text
+
+    async def _free_text(self, tg_id, player, text, final=False):
+        """A text in private chat belongs to the chase, then to the open job, then it is a goal."""
+        player_id = player["id"]
+        if player_id in self.store.busy:
+            await self._reply(tg_id, texts.REFUSED["busy"])
+            return
+        job = operations.current(self.store, player_id, self.clock())
+        fleeing = job is not None and job.state == "chase"
+        how = (freetext.escape if fleeing else freetext.final if final else
+               freetext.step if job else freetext.goal)
+        message_id = await self._send(tg_id, texts.WAITING)
+        if message_id is not None:
+            self.store.run("INSERT OR REPLACE INTO waiting(player_id, message_id) VALUES(?,?)",
+                           player_id, message_id)
+        thrown = []
+        words = texts.step_rolling if how is freetext.step else self._rolling_words(fleeing)
+        options = {} if how is freetext.goal else {"throw": self._thrower(tg_id, message_id, words, thrown)}
+        try:
+            reply = await how(self.store, self.referee, player_id, text, self.clock, self.rng, **options)
+        except Refused as refused:
+            await self._finish(tg_id, None if thrown else message_id, texts.REFUSED[refused.code],
+                               self._escape_rows(player_id))
+            return
+        finally:
+            self.store.run("DELETE FROM waiting WHERE player_id=?", player_id)
+        if thrown:
+            message_id = None  # the rest comes under the dice
+        stats.seen(self.store, player_id, self.clock())
+        if reply.status == "done":
+            await self._show_result(tg_id, message_id, player_id, reply.result, fleeing)
+        elif reply.status == "no_model":
+            await self._no_model(tg_id, message_id, player_id)
+        elif reply.status == "rejected":
+            await self._finish(tg_id, message_id, texts.CHASE_REJECTED if fleeing else texts.REJECTED,
+                               self._chase_rows() if fleeing else
+                               ((Button(texts.BUTTON_CARD, "card"),),) if job else ())
+        elif reply.status == "offer":
+            await self._finish(tg_id, message_id, *self._offer(reply.thing, player["coins"]))
+        elif reply.status == "chat":
+            await self._finish(tg_id, message_id, reply.text or texts.HELP,
+                               ((Button(texts.BUTTON_GO, "go"), Button(texts.BUTTON_CARD, "card")),) if job else
+                               ((Button(texts.BUTTON_AGAIN, "jobs"),),))
+        else:
+            jailed = reply.step is not None and reply.step.jailed
+            await self._show_card(tg_id, message_id, self._job(player_id), texts.reply_note(reply),
+                                  self._escape_rows(player_id) if jailed else ())

@@ -1,0 +1,70 @@
+"""Settings from the environment and from a `.env` file."""
+
+import os
+from dataclasses import dataclass
+
+from hergomesh.referee import Provider
+
+PAID_DAILY_LIMIT = 1500
+
+
+@dataclass
+class Config:
+    bot_token: str
+    owner_id: int | None
+    news_channel_id: int | None
+    db_path: str
+    llm_concurrency: int
+    providers: list
+    log_dir: str = "logs"
+
+
+def read_env_file(path) -> dict:
+    values = {}
+    try:
+        with open(path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    except FileNotFoundError:
+        return values
+    for line in lines:
+        line = line.strip().removeprefix("export ")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if value[:1] in ('"', "'") and value.endswith(value[:1]) and len(value) > 1:
+            value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip()
+        values[key.strip()] = value
+    return values
+
+
+def _number(value):
+    return int(value) if value else None
+
+
+def load_config(env_path=".env", environ=os.environ) -> Config:
+    """Values in the environment win over the file."""
+    values = read_env_file(env_path) | dict(environ)
+    providers = []
+    for number in (1, 2):
+        url, key, model = (values.get(f"LLM_{number}_{part}", "")
+                           for part in ("URL", "KEY", "MODEL"))
+        if not (url and key and model):
+            continue
+        limit = _number(values.get(f"LLM_{number}_DAILY_LIMIT"))
+        if number == 2 and limit is None:
+            limit = PAID_DAILY_LIMIT  # so that a bug cannot create a large bill
+        providers.append(Provider(
+            f"llm{number}", url, key, model,
+            disable_thinking=values.get(f"LLM_{number}_DISABLE_THINKING", "1") != "0",
+            daily_limit=limit))
+    return Config(
+        bot_token=values.get("BOT_TOKEN", ""),
+        owner_id=_number(values.get("OWNER_ID")),
+        news_channel_id=_number(values.get("NEWS_CHANNEL_ID")),
+        db_path=values.get("DB_PATH") or "hergomesh.db",
+        llm_concurrency=_number(values.get("LLM_CONCURRENCY")) or 3,
+        providers=providers,
+        log_dir=values.get("LOG_DIR") or "logs")

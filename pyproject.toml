@@ -1,0 +1,10 @@
+[project]
+name = "hergomesh"
+version = "0.1.0"
+description = "A Persian chaos city inside Telegram"
+requires-python = ">=3.12"
+dependencies = ["aiogram>=3,<4"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

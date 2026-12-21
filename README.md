@@ -1,0 +1,120 @@
+# Hergomesh
+
+A game of chaos inside Telegram, played in Persian. There is one shared city on one server, and every Telegram group is one of its neighborhoods. Players use nicknames to rob, betray and sue each other. An AI referee rates free-text plans and tells the stories.
+
+- **In a group, with buttons:** group heists with a secret betrayal, a court, city-wide events and a night newspaper.
+- **In private chat, with free text or buttons:** a player takes on an operation, such as robbing the bank. They scout, train, get tools and then write the final plan. The chance to win comes from how many obstacles they can really solve; big jobs also need days in the gym. Buying by text first shows the price. Anything a player thinks of becomes a new scene that the whole city can play.
+
+The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
+
+Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md) and [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md).
+
+## Status
+
+Operations (steps 1 and 2 of the living city) are built and tested without Telegram; they have not been played by people yet. Still to come: scenes that get harder after each win, live fights between players, and offices.
+
+The first version: the referee was tried with a real model on 30 sample plans. The Telegram part was played once by hand in a small test group; a won heist, the court and the city event have not been played there yet.
+
+## Setup
+
+You need Python 3.12 or newer and, to run the bot, a machine that can reach Telegram.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install "aiogram>=3,<4"
+cp .env.example .env
+```
+
+Then fill in `.env`:
+
+1. Create a bot with `@BotFather` and put its token in `BOT_TOKEN`. Leave privacy mode on.
+2. `OWNER_ID` is the numeric id of your own account. Send the bot `/start` once, or it cannot send you reports.
+3. For a news channel, make the bot an admin of the channel and put the channel's numeric id in `NEWS_CHANNEL_ID`.
+4. `LLM_1_*` is the main model and `LLM_2_*` is the backup. Without a model the game still works, with ready-made texts.
+
+## Try the referee before launch
+
+```bash
+python3 scripts/try_referee.py
+```
+
+This sends 30 Persian plans to the model and prints the difficulty, the texts and the response times. If the Persian is poor, change the model before you invite players.
+
+```bash
+python3 scripts/try_operations.py
+```
+
+This one tries operations: lazy, middling and careful plans for 10 scenes with the same tools, new goals, steps, and texts that must be refused. It passes when the careful plan beats the lazy one in at least 9 of 10 scenes. It takes some minutes, because a free model refuses many requests at once.
+
+## Run
+
+```bash
+.venv/bin/python -m hergomesh
+```
+
+Run only one copy of the bot. Everything is stored in `hergomesh.db`. To back it up while the bot is running, use SQLite's own command, because a plain copy of the file can miss recent data:
+
+```bash
+sqlite3 hergomesh.db ".backup backup.db"
+```
+
+## Logs, the journal and the hourly report
+
+Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day, and nothing is deleted:
+
+- `hergomesh.log`: the program's own log.
+- `journal-YYYY-MM-DD.jsonl`: what players write and tap, every message and die of the bot, every request to the model with its answer and time, and the warnings and errors. It has no Telegram ids: players are "بازیکن ۳ «nickname»" and groups are neighborhoods. Phone numbers and @usernames that someone writes are hidden.
+
+Every hour in which someone played, the owner gets one message in plain Persian: what each player tried and how it ended, where someone got lost, and what broke. The model writes it from the journal; if it does not answer, the code sends counts instead. `/report` asks for the last hour at once. Errors, and three failed model requests in a row, reach the owner right away, at most every ten minutes.
+
+To give the journal to an AI, turn it into one readable text:
+
+```bash
+python3 scripts/journal_export.py 2026-12-21 -o day.md
+```
+
+## In a group
+
+Add the bot to the group. If you make it an admin (with no rights), it can check more reliably who may use `/settings`. An admin bot receives every message in the group, but the code reads only messages that start with `/` and does not store the group's chat.
+
+Everything can be played with buttons:
+
+- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Four keys stay under the text box: your open operation, or ready jobs (easy, hard, crazy) and scenes of the city; the people of the city (rob, put a bounty, bail out); your status; the richest players. A prisoner also gets a button to try an escape. `/start` brings the keys.
+- **In a group**, buttons under the bot's messages start a heist, show the richest players and set the neighborhood. `/start` posts them again.
+
+## Commands
+
+The commands still work. Only `/settings` and the owner's commands have no button.
+
+| Where | Command | What it does |
+|---|---|---|
+| Private | `/start` | the rules and your name in the city |
+| Private | `/plan text` | the same as just writing the text; use `#nickname` to target someone. Without a text: your operation or the jobs |
+| Private | `/people` | other players, to rob, put a bounty on or bail out |
+| Private | `/me` | coins, energy, skills, tools, jail |
+| Private | `/nick name` | change your nickname |
+| Private | `/bounty name coins` | put a bounty on someone |
+| Private | `/bail name` | get someone out of jail |
+| Both | `/top` | the richest players and neighborhoods |
+| Group | `/heist` | start a group heist |
+| Group | `/here` | make this group your neighborhood |
+| Group (admin) | `/settings on`, `off` or minutes | turn events on or off, or set the time between them |
+| Owner | `/stats` | players, return rates and neighborhoods |
+| Owner | `/report` | the last hour, told by the model |
+| Owner | `/scenes` | the newest scenes that players made |
+| Owner | `/drop number` | remove a scene from the city; started operations go on |
+| Owner | `/ban #number` | ban the author of that story, even after a nickname change |
+| Owner | `/ban name` | ban whoever has this nickname now |
+| Owner | `/hide number` | hide a story and remove it from groups and the channel (not from the night newspaper) |
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
+
+## Language
+
+Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.

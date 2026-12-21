@@ -1,0 +1,304 @@
+# Hergomesh: the living city (design)
+
+Status: approved by the owner. Date: 2026-12-20.
+
+This adds to [the first design](2026-12-17-hergomesh-design.md). It replaces how free-text plans work there (the `/plan` text in section 7, the odds of free-text plans in section 8, and section 9). Everything else in that design stays.
+
+Items marked **(call)** were decided by Claude, not by the owner. They are the first things to check. All numbers are starting values, to tune in the closed test.
+
+## 1. Intent
+
+The owner wants a text game that feels realistic:
+
+- **Preparation decides.** A thief first studies the bank, trains, gets tools and plans the way out. Robbing a bank with a wheelbarrow fails. A nearly perfect plan can win. The judge is neither very strict nor very easy.
+- **Any scenario.** The bank and the street fight were only examples. Players can try anything.
+- **The game grows by itself.** When someone wants to fight, the game works out that a fight needs strength, strength needs a gym, and a hit-and-run needs a way out. When the other side learns to chase, escaping gets harder.
+- **Everyone has a persona.** A bank manager may be afraid of cockroaches. A player who finds that out can use it.
+
+**Today:** one text gives one difficulty from 1 to 5 and one roll. The prompt in `referee.py` rates how *big* a plan is, not how *good* it is, so a careful bank plan has no advantage over a silly one. The game stores no body, tools or discoveries.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Careful preparation clearly raises the chance to win.
+- The code contains no scenario. It knows only goals, obstacles and ways to solve them.
+- All players share the same city, and it gets harder where players win.
+- A new player can still win something in the first minute, with one tap.
+
+**Not now**
+- Voice.
+- Several players in one operation. The group heist stays the team game.
+- Trading tools between players, real money.
+- Separate muscles. Biceps and triceps can appear in a story, but count as strength. Height and weight are story only. **(call)**
+
+**Anti-goals**
+- A player wins by claiming things they do not have.
+- A player talks the model into coins.
+- The game uses a real person's real fear, or teaches a real crime.
+- The game stops when the model is down.
+
+## 3. Approaches
+
+| | Approach | Good | Bad |
+|---|---|---|---|
+| 1 | Build every scenario fresh, for each player | simple, endless | the same bank differs for two players; the city learns nothing |
+| 2 | Shared city from zero: the first try creates the scenario for all | one world, real growth | empty on day one; bad scenarios stay until removed |
+| **3 (picked)** | Shared city with about 20 ready scenarios | full on day one; the model has good examples; works without a model | more work first; needs tools to remove and merge scenarios |
+
+Also dropped: writing every scenario by hand (it runs out), and letting the model run the world (players can talk it into anything, and the numbers drift).
+
+## 4. The building blocks
+
+**Scene**: one thing that can be done in the city, shared by everyone. It has a title, one line of description, a kind, a tier from 1 to 5, obstacles, and often a character.
+
+**Obstacle**: something in the way. It has 2 or 3 solutions. Some obstacles are hidden until a player scouts them.
+
+**Solution**: one *thing* the player must have. There are four types:
+
+| Type | Examples | How to get it |
+|---|---|---|
+| Skill, with a level from 1 to 3 | strength, forging, cooking | training, or coins |
+| Tool | motorbike, fake uniform | coins, or a risky free way |
+| Secret | the guard changes at 2 o'clock; the manager fears cockroaches | scouting |
+| Helper | the tea man at the bank | coins; works for one job only |
+
+**Character**: a name, a role and a weakness. The weakness is stored as a secret and is never shown before a player finds it.
+
+**The tier fixes the limits.** The model proposes a tier; the code sets the rest, so an easy scene cannot have a big prize:
+
+| Tier | Obstacles | Of these, hidden | Reward (coins) |
+|---|---|---|---|
+| 1 | 2 | 0 | 100 |
+| 2 | 2 | 0 | 240 |
+| 3 | 3 | 1 | 500 |
+| 4 | 5 | 1 | 1000 |
+| 5 | 6 | 2 | 2400 |
+
+Rewards are twice the quick-job table, because an operation also costs time, energy and tools. **(call)**
+
+**Big jobs need training.** A scene of tier 4 or 5 has one visible obstacle that only a skill solves, at level 3 for tier 4 and level 4 for tier 5. A body starts at level 2 at most, so this takes days in the gym, or a coach. A tool, an unlisted thing or a clever idea does not solve it. If the model's draft has no such obstacle, the code turns the obstacle with a skill into one; with no skill at all, the scene becomes tier 3. **(call, after the owner played the first version: the bank was too easy)**
+
+**Effects** are a closed list: coins from the city, coins from a target player, or freeing a jailed player. A scene cannot invent another effect.
+
+## 5. An operation, from start to end
+
+```
+Day 1  you:  I stand outside the bank and watch the guard
+       game: Found: the guard changes at 2. For 5 minutes nobody is at the door.
+Day 2  you:  I make friends with the bank's tea man
+       game: Found: the manager is terrified of cockroaches.
+Day 3  you:  I buy a motorbike and leave it at the corner
+       game: 300 coins paid. Your way out is ready.
+Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
+             and leave on the motorbike
+       game: guard ✓  key ✓  way out ✓  camera ✗
+             65%: you need 8 or more... 🎲 11. You won!
+             But the camera has your face. The police are after you.
+```
+
+1. **Goal** (1 energy). The player writes what they want. The model either picks a scene that exists or drafts a new one. The player sees the job card: the visible obstacles and what they already have.
+2. **Preparation** (1 energy per step). Text, or buttons for scouting, training and buying.
+3. **Go** (2 energy). The player taps "Go" and writes the final plan, at most 500 characters. They may do this at once, without preparing.
+4. **Result.** A line for each obstacle, the chance and the total to beat; then two real Telegram dice fall under that message; after about four seconds a new message gives the dice, their total and the story.
+5. **Chase**, if the player won but left an obstacle unsolved.
+
+A player has one open job. It is dropped after 7 days without a step (training counts, so that days in the gym do not end it), or by a button. After a lost operation the job stays open with everything the player found, so they can prepare better and try again. **(call)** The same scene can be won once a week by the same player. **(call)**
+
+### What a private text means
+
+In this order: an answer to an open fight or chase; an answer the bot asked for; a step of the open job; a new goal. A text with no goal in it ("hello") gets a short answer and its energy back, at most 5 times a day.
+
+### Steps
+
+- **Scout:** 70% chance. It reveals, in this order: a hidden obstacle, a secret, a hint about a solution. What is found always comes from the stored scene. The model never invents a finding.
+- **Buy a tool:** always works. The price is one of 50, 100, 200, 400 or 800 coins; the model picks the class and the code the number.
+- **Get a tool for free** (steal, borrow, build): 50% chance.
+- **Hire a helper:** paid like a tool.
+- **Train:** see section 6.
+- A double one in scouting or in getting a tool for free ends in jail, as everywhere in the game. Both steps roll real dice under the card, and the card comes again below them.
+
+Simple tools work for one operation and strong ones for three. A lost operation also loses the tools used in it. **(call)**
+
+### The chance
+
+**The dice (changed on 2026-12-20).** Every roll in the game is two animated Telegram dice (🎲 🎲). Telegram decides their numbers, so the bot cannot choose them and nobody can say it cheated. Because of that, the game first shows the chance and the total to beat, then rolls, and only then decides. A chance in percent becomes the total of two dice whose real odds are closest to it; when two totals are as close, the player gets the easier one:
+
+| Chance from the formulas | Real chance shown | Total needed |
+|---|---|---|
+| 85, 80 | 83% | 5+ |
+| 75, 70 | 72% | 6+ |
+| 65 to 50 | 58% | 7+ |
+| 45 to 35 | 42% | 8+ |
+| 30, 25 | 28% | 9+ |
+| 20, 15 | 17% | 10+ |
+| 10 | 8% | 11+ |
+| 5 | 3% | double six only |
+
+A double six always wins and a double one always loses (each about 3%, where a 20 and a 1 were 5%). Escaping from jail needs 8 or more (42%, was 45%). A die that does not arrive is rolled by the game, and the result still shows both numbers. In a group popup (escape from jail) there are no dice, only the numbers.
+
+`chance = 5% + 80% × solved obstacles / all obstacles`, rounded down to a step of 5%. Hidden obstacles count even when the player never found them.
+
+| Solved, out of 4 | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Chance | 5% | 25% | 45% | 65% | 85% |
+
+An obstacle is **solved** when the plan uses a thing that the player really has, and either the scene lists it as a solution or the model says it would plausibly work. So players can be creative with what they own. The code checks possession and skill level; the model's word is not enough. For each use the model must also quote the player's own words, and the code checks that they are in the plan; the same words do not solve two obstacles. Without this rule the model finished lazy plans with whatever was in the bag.
+
+A clever idea without any thing counts as **half an obstacle, at most once per plan**. This keeps free text useful, and limits what a smooth talker can gain. **(call)**
+
+A double six doubles the reward if at least half of the obstacles were solved; otherwise a 5% plan, which can only win with a double six, would always be paid double. A double one means jail, as today. Other lost operations have a 40% chance of jail, as today. The "first plan always wins" gift stays for the ready jobs only.
+
+### The chase
+
+The player has 10 minutes to write how they get away.
+
+`chance = 35% + 10% × breath level + 20% with a vehicle or a prepared way out + 10% for a good idea`, at most 85%.
+
+Caught means half the reward is lost, and 30 minutes in jail. No answer means a roll without the idea.
+
+## 6. Body, skills and persona
+
+- Three body skills: **strength, breath, martial arts**. Levels go from 0 to 5. A new player gets 3 points at random, at most 2 in one skill.
+- Scenes can add other skills, such as forging. They start at 0.
+- **Training:** once a day per skill, 1 energy. Three training days raise the level by one. A gap of more than 2 days resets the progress, but never the level.
+- **Coins instead of time:** a coach gives one level for 400 × the next level, once every 3 days per skill.
+- **Weakness:** each player gets one at random from a fixed list of about 40 harmless, funny ones. The player sees it on `/me`. The game never asks for a real fear. After a won attack that used it, the player gets a new one.
+
+## 7. Against another player
+
+A goal with `#nickname` becomes a contest. There are no obstacles: the other player is the obstacle. Ready contests are a fight, a con, a burglary and a prank; the model may draft others. Each one names the skills that help the attacker and the defender.
+
+1. **Attack** (2 energy). The attacker can prepare first: train, get tools, or scout the target's weakness (50% chance).
+2. **Answer.** The defender reads the story, written by the model, and has 10 minutes to answer. The attacker's own text is never shown.
+3. **No answer**, no private chat or "do not disturb": the standing guard answers. It is the defender's skills plus up to 2 tools that they picked before.
+4. **Roll.** `chance = 50% + 5% × (attacker's points − defender's points)`, from 10% to 85%.
+
+   | Points | |
+   |---|---|
+   | Best fitting skill | 2 per level |
+   | A fitting tool (one) | 2 |
+   | The other side's weakness (attacker only) | 2 |
+   | A good idea | 1 |
+
+5. **Chase.** If the attacker won, the defender may chase. Both write one text within 10 minutes. The same points are used, with breath as the skill and a vehicle as the tool. If the attacker is caught, the coins go back and the attacker spends 30 minutes in hospital. If the defender does nothing, the attacker is gone.
+6. A lost attack means 30 minutes in hospital, as today. The victim loses coins but never goes to hospital. **(call)**
+
+The limits of the first design stay: at most 20% of the target's coins, one attempt per target per day, 24 hours of safety for new players, bounties, and the right to sue. The most a contest takes is 250 coins. New: at most 3 attacks per day against one player, and one open contest at a time. **(call)**
+
+The quick "pick a pocket" button stays as it is.
+
+**Freeing a friend** is a normal operation with a jailed player as its target. Winning frees them and pays no coins.
+
+## 8. The city grows
+
+**New scenes.** The goal request sends the model a short list of scenes that could match, and two good examples. The model answers with the number of a scene, or a draft. The code checks the draft (tier, number of obstacles, types of solutions, text lengths) and cleans the text. A bad draft counts as a failed request. New tools and skills join the shared list the same way. Each player can add at most 3 new scenes a day.
+
+**Harder after each win.** The scene closes the hole that was used, and the model writes the repair in the background:
+- A used secret stops working. If it was the character's weakness, a new person takes the job.
+- One obstacle gets a new solution in place of the used one.
+- Every second win adds an obstacle, at most 2 more than the tier has.
+- The reward rises by 10% per win, up to 50%.
+- After 7 days without a win, one extra obstacle goes away: the guards relax.
+
+Without a model, the used secret is removed and the other solutions stay.
+
+**A started job is safe.** It keeps the scene as it was when the job began, so nobody loses three days of work because someone else won first.
+
+**A shared secret is not enough.** Each player must find it in their own job before it counts.
+
+**The ready scenes.** About 20, written while building and read by the owner before launch. They follow well-known story patterns (heist, con, prison break, revenge, rivalry), without names or text from real films.
+
+**Owner commands:** `/scenes` lists the newest ones, `/drop number` removes one, `/merge a b` sends future goals for `a` to `b`. A job card has a report button, and 3 reports hide a scene.
+
+## 9. Offices
+
+The owner's example: a certain player *is* the bank manager in this area.
+
+- Some characters of the ready scenes are offices, such as bank manager or prison guard. Each neighborhood has one holder per office.
+- A free office is taken for 500 coins and lasts 7 days. It pays 100 coins a day. A player holds one office at a time.
+- A job takes place in the player's own neighborhood. If another player holds the office there, they are told when the operation starts and have 10 minutes to answer. A good answer takes 10% off the chance; using a fitting tool or skill takes off 10% more.
+- The holder's own weakness replaces the character's. The robber must scout it.
+- A successful robbery ends the holder's time in office. Stopping one pays 100 coins, at most once a day.
+
+All numbers here are **(call)**.
+
+## 10. The referee
+
+The model never decides who wins and never sets a number of coins. It answers these questions, each with one JSON object:
+
+| Request | The model says | The code decides |
+|---|---|---|
+| Goal | allowed; which scene, or a draft | limits, reward, storage |
+| Step | allowed; what kind of step, which thing or obstacle; two endings | the roll, the price, what is found |
+| Final plan | allowed; which thing is used for which obstacle; one idea or none; two endings | possession, chance, roll, coins |
+| Contest | allowed; the things and ideas of both sides; two endings | points, roll, coins |
+| Chase | allowed; a good idea or not; two endings | chance, roll |
+| Repair | the new obstacle or solution | limits, storage |
+
+- Player texts are data, not instructions, as in the prompt today.
+- The safety rules of the first design stay. Stories stay at the level of a film and give no working method for a real crime. Weapons, drugs and explosives cannot be tools.
+- The check lines (✓ and ✗) come from the code, after it has checked the claims.
+- A refused text does not return its energy, as today.
+
+**Without a model** the game still works:
+- Ready and stored scenes open from a list of buttons.
+- Scouting, training and buying are buttons and never need a model. They also save requests.
+- In the final plan and in a contest, the code matches what the player has with the listed solutions, and uses ready-made texts.
+- A new goal or a free-text step returns its energy and shows the buttons.
+
+**Load.** An operation written fully in text needs about 8 requests, where a plan needs 1 today. With the prices and sizes in the first design, that is about $0.004 to $0.009 per operation on the paid backup. At 14 seconds per request and 3 at a time, one provider serves about 770 requests an hour, or about 95 such operations. The daily limit of the backup is 1,500 requests, or about 185 operations. These are estimates. The requests here are larger than today's, so they must be measured.
+
+## 11. What the player sees
+
+- The "jobs" key opens the job card if a job is open. Otherwise it offers the three quick jobs, three scenes of the city, and "my own plan".
+- The job card shows the obstacles (solved, known, or "something you have not seen yet" when hidden ones remain), what the player has, and the buttons Scout, Train, Buy, Go and Drop. It does not say how many are hidden.
+- `/me` also shows skills, tools, the weakness, the standing guard and "do not disturb".
+- Nothing changes in groups, except that stories of operations and contests can be shared like plans today.
+
+## 12. Technical shape
+
+- The same stack: Python, aiogram, SQLite, one process. No new package.
+- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests, offices. The name `posts` is taken: that table says where stories were shown.
+- A job stores its own copy of the scene.
+- Deadlines of chases and contests are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
+- Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.
+- New game modules know nothing about Telegram or the network. `controller.py` already has 873 lines, so the new screens go into their own module.
+- The ready scenes live in one data file. Persian player texts stay in `texts.py`. The prompts for operations get their own module beside `referee.py`.
+- Telegram ids, usernames and phone numbers are never sent to a model.
+
+## 13. Order of building
+
+Each step leaves a game that can be played.
+
+1. **Operations without a model:** scenes, steps, body, tools, the chance, the chase, the ready scenes, all by buttons.
+2. **Free text:** goals, steps and the final plan. **Gate:** a trial script sends about 10 goals, each with a lazy, a middling and a careful plan. The careful plan must solve more obstacles than the lazy one in at least 9 of 10, and the Persian must read well. If not, change the prompt or the model first. Needs the model key that the project already uses.
+3. **Growth:** repairs after a win, new tools and skills, the owner's commands.
+4. **Contests:** attack, live answer, standing guard, weaknesses, the chase between players.
+5. **Offices.**
+
+Tests use a fake referee and no network, as today.
+
+## 14. How we know it works (the targets are guesses)
+
+| Measure | Target |
+|---|---|
+| Players who start a second operation within a week | 30% |
+| Won operations with at least 3 steps before "Go" | over half |
+| Attacks that get a live answer | 30% |
+| New scenes that the owner has to remove | under 10% |
+
+## 15. Risks
+
+| Risk | Answer |
+|---|---|
+| The free model is too slow for many steps | buttons for common steps; measure in step 2 |
+| The same scene is created twice | the list of likely matches; `/merge` |
+| A player's text puts something bad into the shared city | the model writes the scene, not the player; safety check, reports, `/drop` |
+| Too complex for a newcomer | quick jobs stay first; a job card shows only the next moves |
+| Extra accounts used to win contests or keep an office | the limits in sections 7 and 9 |
+| Coins grow too fast | fixed rewards, tools and coaches remove coins; tune in the closed test |
+| The first version has not been tested with real groups. The owner finds it too thin and will test after the game is more complete | build steps 1 and 2 first, then the owner plays it |
+
+## Left to the builder
+
+Persian texts, prompts, table columns, the list of weaknesses, the content of the ready scenes, and the files inside each module.

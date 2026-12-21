@@ -1,0 +1,44 @@
+from hergomesh.config import load_config
+
+FILE = """# comment
+BOT_TOKEN="from-file"
+export OWNER_ID=42
+NEWS_CHANNEL_ID=-100500  # the city channel
+LLM_1_URL=https://one.example/v1
+LLM_1_KEY='k#1'
+LLM_1_MODEL=m1
+LLM_2_URL=https://two.example
+LLM_2_KEY=
+LLM_2_MODEL=m2
+"""
+
+
+def test_env_file_and_environment_merge(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(FILE)
+    config = load_config(path, {"BOT_TOKEN": "from-environment"})
+    assert config.bot_token == "from-environment"
+    assert (config.owner_id, config.news_channel_id) == (42, -100500)
+    assert (config.db_path, config.llm_concurrency) == ("hergomesh.db", 3)
+
+
+def test_a_provider_missing_a_value_is_left_out(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(FILE)
+    (first,) = load_config(path, {}).providers
+    assert (first.name, first.api_key, first.disable_thinking, first.daily_limit) == (
+        "llm1", "k#1", True, None)
+
+
+def test_the_paid_provider_has_a_daily_limit():
+    env = {"LLM_2_URL": "u", "LLM_2_KEY": "k", "LLM_2_MODEL": "m"}
+    (paid,) = load_config("/nonexistent/.env", env).providers
+    assert (paid.name, paid.daily_limit) == ("llm2", 1500)
+    (paid,) = load_config("/nonexistent/.env", env | {"LLM_2_DAILY_LIMIT": "10",
+                                                     "LLM_2_DISABLE_THINKING": "0"}).providers
+    assert (paid.daily_limit, paid.disable_thinking) == (10, False)
+
+
+def test_logs_go_to_a_folder_that_can_be_moved(tmp_path):
+    assert load_config(tmp_path / "none", {}).log_dir == "logs"
+    assert load_config(tmp_path / "none", {"LOG_DIR": "/var/log/city"}).log_dir == "/var/log/city"

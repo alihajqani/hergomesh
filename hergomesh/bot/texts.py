@@ -1,0 +1,720 @@
+"""Everything the players read, in Persian."""
+
+import math
+
+from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
+from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST
+from hergomesh.game.world import COSTS, TIERS
+from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
+                                  LEGEND as TWENTY, ODDS, PLAN_COST, fa, chain_bonus, needed, normalize, odds)
+
+NUMBERED_NICKNAME = "بازیکن {}"
+ROLE_NAMES = {"driver": "راننده", "hacker": "هکر", "lookout": "کشیک"}
+TITLES = {"traitor": "خائن معروف", "thief": "جیب‌بر محله"}
+HEIST_TARGETS = ("خزانه‌ی بانک شهر", "طلافروشی راسته‌بازار", "گاوصندوق سینما",
+                 "انبار شکلات‌فروشی", "صندوق شهرداری")
+
+REFUSED = {
+    "banned": "دسترسیت به شهر بسته شده.",
+    "jail": "🚔 تو زندانی! صبر کن، یا به یکی بگو از «👥 آدم‌های شهر» درت بیاره.",
+    "hospital": "تو بیمارستانی. یه کم استراحت کن.",
+    "no_energy": "انرژیت تموم شده. هر ۳۰ دقیقه یکی برمی‌گرده.",
+    "busy": "داور هنوز داره نقشه‌ی قبلیت رو بررسی می‌کنه.",
+    "empty": "نقشه‌ت خالیه.",
+    "self_target": "خودت رو که نمی‌تونی هدف بگیری.",
+    "unknown_target": "همچین اسمی تو شهر نداریم.",
+    "target_protected": "این تازه‌وارده و فعلاً امنه.",
+    "target_repeat": "امروز یه بار سراغش رفتی. بذار برای فردا.",
+    "too_small": "حداقل جایزه ۱۰۰ سکه‌ست.",
+    "no_coins": "سکه‌ت کافی نیست.",
+    "not_jailed": "تو زندان نیست.",
+    "free": "تو که زندان نیستی!",
+    "escape_used": "این بار شانست رو امتحان کردی. نگهبان‌ها چهارچشمی می‌پانت.",
+    "not_victim": "فقط خود قربانی می‌تونه شکایت کنه.",
+    "already_today": "این آدم امروز یه بار محاکمه شده.",
+    "no_group": "اول باید تو یه گروه بازی کنی تا محله داشته باشی.",
+    "used": "برای این ماجرا قبلاً دادگاه تشکیل شده.",
+    "not_yours": "این خبر مال تو نیست.",
+    "hidden": "این خبر پنهان شده.",
+    "limit": "محله الان خیلی خبر گرفته. یه دقیقه دیگه.",
+    "already": "قبلاً پخشش کردی.",
+    "job_open": "یه کار نیمه‌تموم داری. اول اون رو تموم کن یا ولش کن.",
+    "no_job": "الان کاری دستت نیست. از «🎲 بریم خلاف» یکی بردار.",
+    "in_chase": "پلیس دنبالته! اول فرار کن.",
+    "unknown_scene": "همچین کاری دیگه تو شهر نیست.",
+    "won_recently": "این یکی رو همین هفته زدی و همه حواسشون جمعه. یه هفته بعد.",
+    "nothing_left": "هرچی بود رو فهمیدی. وقتشه دست به کار بشی.",
+    "unknown_thing": "همچین چیزی پیدا نمی‌شه.",
+    "have_it": "این رو که داری!",
+    "trained": "امروز این رو تمرین کردی. بدنت استراحت می‌خواد.",
+    "top_level": "تو این یکی دیگه استادی. بالاتر از این نداریم.",
+    "coached": "مربی هر سه روز یه بار وقت داره.",
+    "scene_limit": "امروز سه تا کار تازه ساختی. فردا باز هم بساز، یا یکی از کارهای شهر رو بردار.",
+}
+
+RULES = """قانون‌های شهر:
+۱. محتوای جنسی ممنوع. هر چیز جنسی درباره‌ی کودک یعنی مسدودی دائم.
+۲. فقط آدم‌های بازی، نه آدم‌های واقعی.
+۳. سیاست واقعی و توهین دینی و قومی نداریم.
+۴. شماره، آدرس و عکس کسی رو نذار."""
+
+KEY_JOBS = "🎲 بریم خلاف"
+KEY_PEOPLE = "👥 آدم‌های شهر"
+KEY_ME = "🪪 وضعیتم"
+KEY_TOP = "🏆 پولدارها"
+KEYS = ((KEY_JOBS, KEY_PEOPLE), (KEY_ME, KEY_TOP))
+COMMAND_OF = {KEY_JOBS: "/plan", KEY_PEOPLE: "/people", KEY_ME: "/me", KEY_TOP: "/top"}
+
+HELP = f"""هر خلافی به ذهنت می‌رسه همین‌جا بنویس؛ مثلاً «می‌خوام بانک رو بزنم».
+بعد شناسایی کن، تمرین کن، وسیله جور کن و آخرش نقشه‌ی نهایی رو بنویس. هرچی آماده‌تر باشی شانست بیشتره.
+🎲 هرجا شانس لازم باشه، دو تا تاس واقعی تلگرام می‌افته که خود بات هم نمی‌تونه دستشون ببره. جفت شش یعنی برد افسانه‌ای، جفت یک یعنی گندکاری.
+
+یا از دکمه‌های پایین صفحه بازی کن:
+{KEY_JOBS}: یه کار انتخاب کن یا کار نیمه‌تمومت رو ادامه بده
+{KEY_PEOPLE}: جیب‌بری، جایزه روی سر، آزاد کردن از زندان
+{KEY_ME}: سکه، انرژی، مهارت‌ها و وسیله‌هات
+{KEY_TOP}: بهترین‌های شهر"""
+
+PRIVATE_MENU = (("plan", "یه کار خلاف"), ("people", "آدم‌های شهر"), ("me", "وضعیتت"), ("top", "بهترین‌ها"),
+                ("nick", "عوض کردن اسم"), ("bounty", "جایزه گذاشتن روی سر یکی"),
+                ("bail", "درآوردن یکی از زندان"))
+GROUP_MENU = (("heist", "سرقت گروهی"), ("top", "بهترین‌ها"), ("plan", "نقشه کشیدن (تو پیوی)"),
+              ("here", "این‌جا محله‌ی منه"), ("settings", "تنظیم رویدادها (فقط ادمین)"))
+
+# Ready jobs, by difficulty. The button of a job holds its place in this list.
+JOBS = {
+    1: ("یه بسته آدامس از دکه‌ی سر کوچه کش می‌رم",
+        "نون سنگک رو از دست نونوا می‌قاپم و در می‌رم",
+        "دمپایی‌های جلوی استخر رو جمع می‌کنم و سر چهارراه می‌فروشم",
+        "گلدون‌های پله‌ی همسایه رو به خودش می‌فروشم"),
+    3: ("با لباس پیک می‌رم تو طلافروشی و با یه گردنبند میام بیرون",
+        "دوچرخه‌ی رئیس پلیس رو می‌دزدم و به خودش می‌فروشم",
+        "کامیون بستنی رو می‌برم ته کوچه و همه‌ش رو حراج می‌کنم",
+        "خودم رو بازرس جا می‌زنم و از رستوران سر میدون پول می‌گیرم"),
+    5: ("زیر بانک تونل می‌زنم و کل خزانه‌ی شهر رو خالی می‌کنم",
+        "برج ساعت شهر رو شبونه می‌دزدم و جاش ماکت می‌ذارم",
+        "قطار پول رو از ریل خودش می‌دزدم و تو انباری قایم می‌کنم",
+        "ساختمون شهرداری رو به یه توریست می‌فروشم و غیب می‌شم"),
+}
+ROB_PLAN = "وسط بازار جیب {} رو می‌زنم"
+LEVELS = {1: "😌 آب خوردن", 2: "🙂 آسون", 3: "😬 سخت", 4: "😰 خیلی سخت", 5: "💀 دیوونگی محض"}
+
+# What a lost player writes. The code answers these at once, without the model.
+_LOST = {"سلام", "سلام خوبی", "درود", "های", "hi", "hello", "شروع", "راهنما", "راهنمایی", "کمک", "help",
+         "چیکار کنم", "چیکار باید بکنم", "چیکار باید کنم", "الان چیکار کنم", "حالا چیکار کنم", "چه کار کنم",
+         "چجوری بازی کنم", "چطوری بازی کنم", "چی بنویسم", "نمیدونم", "نمیدونم چی بنویسم",
+         "نمیدونم چیکار کنم"}
+
+
+def is_lost(text) -> bool:
+    words = "".join(c for c in normalize(text).lower() if c.isalnum() or c.isspace())  # joins half-spaces
+    return " ".join(words.split()).replace("چی کار", "چیکار") in _LOST
+
+
+ASK = {"plan": "بنویس چی تو سرته. هرچی باشه، مثلاً:\n"
+               "می‌خوام یه تابلوی تقلبی به یه پولدار بندازم",
+       "nick": "اسم تازه‌ت رو بنویس (۲ تا ۲۰ حرف)."}
+
+BEGINNER = "🍀 ولی شانس تازه‌کار نجاتت داد!"
+LEGEND = "🎲 جفت شش! افسانه‌ای!"
+DISASTER = "🎲 جفت یک! گندکاری کامل. 🤦"
+MISSED_BY = "فقط {} تا کم بود! 😩"
+
+WAITING = "⚖️ داور داره بررسی می‌کنه…"
+REJECTED = ("داور این متن رو قبول نکرد، چون با قانون‌های شهر جور نیست (/start قانون‌ها رو نشون می‌ده). "
+            "انرژیش رفت؛ یه جور دیگه بنویس.")
+INTERRUPTED = "وسط کار گیر افتادی و نقشه نصفه موند. انرژیت برگشت."
+RESTARTED = "بات وسط کار خاموش شد و نقشه نصفه موند. انرژیت برگشت."
+NO_REFEREE = "(داور در دسترس نبود)"
+JAILED = "🚔 گرفتنت! ۳۰ دقیقه زندان."
+HOSPITAL = "🏥 کتک خوردی! ۳۰ دقیقه بیمارستان."
+
+PLAN_IN_PRIVATE = "نقشه‌ها رو تو پیوی بنویس تا کسی نفهمه کی هستی 🤫"
+NO_PEOPLE = "هنوز کسی جز تو تو شهر نیست. دوستات رو بیار!"
+NEW_PLAYER = "اسمت تو شهر: «{}». برای نقشه و خبرها، بات رو تو پیوی استارت کن."
+BAD_BUTTON = "این دکمه دیگه کار نمی‌کنه."
+CLOSED = "دیر رسیدی!"
+JOINED = "تو تیمی! نقشت: {}"
+ROLE_CHANGED = "نقشت عوض شد: {}"
+CHOICE = {"loyal": "وفادار موندی 🤝 تا آخر وقت می‌تونی عوضش کنی.",
+          "betray": "خیانت ثبت شد 🤫 تا آخر وقت می‌تونی عوضش کنی."}
+NOT_MEMBER = "تو این سرقت نیستی."
+VOTE = {"ok": "رأیت ثبت شد.", "closed": "رأی‌گیری تموم شده.",
+        "not_allowed": "تو این پرونده نمی‌تونی رأی بدی.", "already": "یه بار رأی دادی."}
+CITY_JOINED = "پریدی وسط! 🏃"
+CITY_ALREADY = "یه بار پریدی، بسه."
+SHARED = "تو محله پخش شد."
+REPORTED = "گزارشت ثبت شد."
+SUED = "دادگاه تو محله‌ت باز شد."
+STORY_HIDDEN = "🚫 این خبر پنهان شد."
+SEND_FAILED = "به محله نرسید. یه کم بعد دوباره بزن."
+WORKING = "داره انجام می‌شه…"
+
+NICK_SET = "از این به بعد اسمت «{}» ـه."
+NICK_BAD = "این اسم قبول نیست: ۲ تا ۲۰ حرف، بدون لینک و @ و #."
+NICK_TAKEN = "این اسم رو یکی دیگه برداشته."
+BOUNTY_HELP = "این‌طوری: /bounty اسم مبلغ"
+SETTINGS_HELP = "فقط ادمین: /settings on یا /settings off یا /settings دقیقه (۵ تا ۱۴۴۰)"
+SETTINGS_SAVED = "تنظیم شد."
+HERE_SET = "از این به بعد محله‌ت اینجاست."
+HERE_WAIT = "محله رو هفته‌ای یه بار می‌شه عوض کرد."
+HEIST_IS_OPEN = "یه سرقت همین الان بازه. بپر تو همون!"
+HEIST_OFF = "رویدادهای این گروه خاموشه. ادمین می‌تونه با /settings on روشنش کنه."
+HEIST_WAIT = "پلیس هنوز تو محله‌ست. {} دقیقه‌ی دیگه بزن."
+HEIST_STARTED = "سرقت شروع شد! نقشت رو انتخاب کن."
+OWNER_DONE = "انجام شد."
+OWNER_UNKNOWN = "پیدا نشد."
+REPORT_EMPTY = "📋 تو یک ساعت گذشته کسی بازی نکرده."
+
+
+def alarm(first, more):
+    """An error the owner hears about at once; the hourly report explains it."""
+    text = f"🚨 یه خطا تو برنامه پیش اومد:\n{first}"
+    if more:
+        text += f"\n\nو {fa(more)} خطای دیگه."
+    return text + "\n\nتو گزارش ساعتی به زبون ساده توضیحش می‌دم."
+
+HEIST_CANCELLED = "سرقت لغو شد؛ تیم کامل نشد. انرژی‌ها برگشت."
+FELL_ONE = "{} افتاد زندان."
+FELL_MANY = "{} افتادن زندان."
+SOLD_OUT_ONE = "🐍 تازه، یکی‌تون ما رو فروخته بود!"
+SOLD_OUT_MANY = "🐍 تازه، {} نفرتون ما رو فروخته بودن!"
+HEIST_OVER = "🏦 سرقت از {} تموم شد."
+TRIAL_BETRAYAL = ("⚖️ دادگاه خیانت! کی ما رو فروخت؟\n"
+                  "فقط اعضای همون سرقت رأی می‌دن. ۵ دقیقه وقت دارید.")
+TRIAL_OVER = "⚖️ رأی‌گیری تموم شد."
+NEWSPAPER = "📰 روزنامه‌ی شب\n\n{}"
+
+BUTTON_PLAN = "✍️ نقشه دارم"
+BUTTON_OWN_PLAN = "✍️ نقشه‌ی خودم"
+BUTTON_AGAIN = "🎲 یه کار دیگه"
+BUTTON_ESCAPE = "🏃 فرار از زندان"
+BUTTON_NICK = "✏️ عوض کردن اسم"
+BUTTON_HEIST = "🏦 سرقت گروهی"
+BUTTON_TOP = "🏆 پولدارها"
+BUTTON_HERE = "📍 محله‌ی من اینجاست"
+BUTTON_ROB = "🥷 جیبش رو بزن"
+BUTTON_BOUNTY = "🎯 جایزه {}"
+BUTTON_BAIL = "🔓 آزادش کن ({} سکه)"
+BUTTON_SHARE = "📣 پخش تو گروه محله"
+BUTTON_REPORT = "🚩 گزارش این خبر"
+BUTTON_REPORT_SCENE = "🚩 گزارش این کار"
+BUTTON_SUE = "⚖️ شکایت"
+BUTTON_LOYAL = "🤝 وفادار"
+BUTTON_BETRAY = "🗡 خیانت"
+BUTTON_GUILTY = "گناهکار"
+BUTTON_INNOCENT = "بی‌گناه"
+BUTTON_CITY = "🏃 بپر وسط"
+
+
+def welcome(nickname):
+    return f"به شهر هرج‌ومرج خوش اومدی 🏙\nاسمت تو شهر: {nickname}\n\n{RULES}\n\n{HELP}"
+
+
+def group_intro(name):
+    return (f"سلام! این گروه از حالا یه محله‌ی شهر هرج‌ومرجه: «{name}».\n"
+            "با سه نفر می‌شه یه سرقت گروهی زد؛ فقط حواستون باشه کی خیانت می‌کنه 👀")
+
+
+def jobs(offers, energy):
+    """`offers` are pairs of a difficulty and the text of a job."""
+    lines = [f"چی‌کار کنیم؟ هر کار {fa(PLAN_COST)} انرژی می‌خواد، تو {fa(energy)} تا داری."]
+    for difficulty, job in offers:
+        chance, reward = ODDS[difficulty]
+        need = needed(chance)
+        lines.append(f"\n{LEVELS[difficulty]}: {job}\n"
+                     f"💰 {fa(reward)} سکه، اگه جمع دو تاس {fa(need)} یا بیشتر بشه ({fa(odds(need))}٪)")
+    return "\n".join(lines)
+
+
+def throw(need, team=False):
+    """The line above two Telegram dice."""
+    return f"🎲 جمع دو تاس{' تیم' if team else ''} باید {fa(need)} یا بیشتر بشه. ببین چی میاد 👇"
+
+
+def sum_line(dice):
+    """Two dice and their total: ۴ + ۵ = ۹"""
+    return f"{fa(dice[0])} + {fa(dice[1])} = {fa(sum(dice))}"
+
+
+def rolling(odds):
+    return f"⚖️ نظر داور: {LEVELS[odds.level]}، شانست {fa(odds.chance)}٪.\n{throw(odds.need)}"
+
+
+def step_rolling(odds):
+    return f"🍀 این قدم شانس می‌خواد ({fa(odds.chance)}٪).\n{throw(odds.need)}"
+
+
+def dice_line(outcome):
+    if outcome.roll == TWENTY:
+        return LEGEND if outcome.target_id else f"{LEGEND} جایزه‌ت دو برابر شد."
+    if outcome.roll == ONE and not outcome.beginner:
+        return DISASTER
+    line = f"🎲 {sum_line(outcome.roll)} آوردی، {fa(outcome.need)} لازم بود."
+    if outcome.beginner:
+        return f"{line}\n{BEGINNER}"
+    if not outcome.success and outcome.need - sum(outcome.roll) <= 2:
+        return f"{line} {MISSED_BY.format(fa(outcome.need - sum(outcome.roll)))}"
+    return line
+
+
+def escape_rolling(need):
+    return (f"🏃 نگهبان چرت می‌زنه. از دیوار می‌ری بالا… "
+            f"اگه نشه، {fa(ESCAPE_PENALTY // 60)} دقیقه بیشتر می‌مونی.\n{throw(need)}")
+
+
+def escaped(rolled, need, free):
+    end = ("🔓 در رفتی! آزادی." if free else
+           f"🚨 آژیر زدن و گرفتنت! {fa(ESCAPE_PENALTY // 60)} دقیقه به زندانت اضافه شد.")
+    return f"🎲 {sum_line(rolled)} آوردی، {fa(need)} لازم بود.\n{end}"
+
+
+def heist_rolling(target, need):
+    return f"🏦 سرقت از {target}: رفتیم تو!\n{throw(need, team=True)}"
+
+
+def heist_dice(result):
+    return f"🎲 تیم {sum_line(result.roll)} آورد، {fa(result.need)} لازم بود."
+
+
+def heist_not_now(wait):
+    if isinstance(wait, str):
+        return HEIST_IS_OPEN if wait == "open" else HEIST_OFF
+    return HEIST_WAIT.format(fa(math.ceil(wait / 60)))
+
+
+def _where(player, now):
+    if player["jail_until"] > now:
+        return "🚔"
+    return "🏥" if player["hospital_until"] > now else "🛡" if player["protected_until"] > now else "👤"
+
+
+def person_button(player, now):
+    return f"{_where(player, now)} {player['nickname']} · {fa(player['coins'])}"
+
+
+PEOPLE = "👥 سراغ کی بریم؟\n🛡 تازه‌وارده و امنه، 🚔 زندانه، 🏥 بیمارستانه."
+
+
+def person(player, title, now):
+    state = {"🚔": "\n🚔 الان زندانه.", "🏥": "\n🏥 الان بیمارستانه.",
+             "🛡": "\n🛡 تازه‌وارده و فعلاً امنه."}.get(_where(player, now), "")
+    return f"👤 {player['nickname']}" + (f" ({title})" if title else "") + \
+           f"\n💰 {fa(player['coins'])} سکه{state}"
+
+
+def coins_line(delta, bounty, links, bonus):
+    line = f"💰 +{fa(delta)} سکه"
+    if bounty:
+        line += f"\n🎯 جایزه‌ی روی سرش هم مال تو: +{fa(bounty)}"
+    if bonus:
+        line += f"\n⛓ زنجیر محله {fa(links)} تایی شد ({fa(bonus)}٪ بیشتر)"
+    return line
+
+
+def chain_announcement(links):
+    return f"⛓ زنجیر محله به {fa(links)} رسید! تا ۵ دقیقه یکی دیگه بزنه تا قطع نشه."
+
+
+def victim_notice(actor, story, success, delta):
+    end = f"−{fa(delta)} سکه" if success else "ولی تیرش خطا رفت."
+    return f"🚨 {actor} سراغت اومد!\n\n{story}\n\n{end}"
+
+
+def profile(player, neighborhood, title, energy, now):
+    lines = [f"🪪 {player['nickname']}" + (f" ({title})" if title else ""),
+             f"💰 {fa(player['coins'])} سکه", f"⚡ انرژی {fa(energy)} از {fa(ENERGY_MAX)}",
+             f"🏘 {neighborhood}"]
+    for column, label in (("jail_until", "🚔 زندان"), ("hospital_until", "🏥 بیمارستان")):
+        if player[column] > now:
+            lines.append(f"{label}: {fa(math.ceil((player[column] - now) / 60))} دقیقه")
+    return "\n".join(lines)
+
+
+def top(players, neighborhoods):
+    lines = ["🏆 پولدارهای شهر:"]
+    lines += [f"{fa(i)}. {row['nickname']}: {fa(row['coins'])}" for i, row in enumerate(players, 1)]
+    if neighborhoods:
+        lines.append("\n🏘 محله‌ها:")
+        lines += [f"{fa(i)}. {row['name']}: {fa(row['coins'])}"
+                  for i, row in enumerate(neighborhoods, 1)]
+    return "\n".join(lines)
+
+
+def bounty_placed(nickname, value):
+    return f"🎯 جایزه روی سر {nickname} ثبت شد: {fa(value)} سکه."
+
+
+def bailed(nickname):
+    return f"🔓 {nickname} رو آزاد کردی. {fa(BAIL_COST)} سکه هم رفت."
+
+
+def heist_open(target, members):
+    lines = [f"🏦 سرقت از {target}!",
+             "۳ دقیقه وقت دارید. نقشت رو انتخاب کن. حداقل ۳ نفر لازمه."]
+    if members:
+        team = "، ".join(f"{name} ({ROLE_NAMES[role]})" for name, role in members[:30])
+        lines.append(f"\nتیم ({fa(len(members))} نفر): {team}")
+    return "\n".join(lines)
+
+
+def heist_choice(target, count):
+    return (f"🤫 سرقت از {target} با {fa(count)} نفر: وقت انتخابه!\n"
+            "۱ دقیقه وقت دارید. وفادار می‌مونی یا خیانت می‌کنی؟ هیچ‌کس نمی‌بینه.")
+
+
+def _some(names, limit=20):
+    """A list of names that stays short when the crew is huge."""
+    more = len(names) - limit
+    listed = "، ".join(names[:limit])
+    return f"{listed} و {fa(more)} نفر دیگه" if more > 0 else listed
+
+
+def heist_result(target, result, names):
+    jailed = _some([names[p] for p in result.jailed])
+    if not result.success:
+        fell = FELL_ONE if len(result.jailed) == 1 else FELL_MANY
+        ending = fell.format(jailed) if jailed else "ولی همه فرار کردن."
+        if result.traitors:
+            count = len(result.traitors)
+            sold_out = SOLD_OUT_ONE if count == 1 else SOLD_OUT_MANY.format(fa(count))
+            ending = f"{ending}\n{sold_out}"
+        return f"❌ سرقت از {target} لو رفت. {ending}"
+    if not result.traitors:
+        return (f"✅ سرقت از {target} گرفت! همه وفادار موندن و "
+                f"{fa(result.loot)} سکه تقسیم شد.")
+    if len(result.traitors) == 1:
+        return (f"💔 سرقت از {target} گرفت، ولی یکی ما رو فروخت و کل "
+                f"{fa(result.loot)} سکه رو برد!")
+    ending = "بقیه پول رو تقسیم کردن." if result.shares else "هیچ‌کس پولی نبرد."
+    return (f"🚔 سرقت از {target} گرفت، ولی خائن‌ها همدیگه رو لو دادن: "
+            f"{jailed} رفتن زندان. {ending}")
+
+
+def betrayal_verdict(outcome, name):
+    if outcome.punished is None:
+        return "⚖️ رأی‌ها به جایی نرسید. خائن قسر در رفت."
+    if outcome.correct:
+        return f"⚖️ درست زدید! خائن {name} بود. {fa(outcome.returned)} سکه برگشت و رفت زندان."
+    return f"⚖️ اشتباه زدید! {name} بی‌گناه رفت زندان و خائن واقعی داره می‌خنده."
+
+
+def lawsuit(plaintiff, defendant, story):
+    return (f"⚖️ دادگاه شهر: {plaintiff} از {defendant} شکایت کرده.\n\n{story}\n\n"
+            "رأی بدید. ۵ دقیقه وقت دارید.")
+
+
+def lawsuit_verdict(outcome, defendant):
+    if outcome.punished is None:
+        return f"⚖️ {defendant} تبرئه شد."
+    return f"⚖️ {defendant} گناهکار شد! {fa(outcome.returned)} سکه برگشت و رفت زندان."
+
+
+def city_open(counts):
+    lines = [f"🚛 ماشین پول وسط شهر خراب شده! {fa(CITY_POT)} سکه توشه.",
+             "۵ دقیقه وقت دارید. هر محله بیشتر بریزه، شانسش بیشتره."]
+    lines += [f"• {name}: {fa(count)} نفر" for name, count in counts]
+    return "\n".join(lines)
+
+
+def city_result(winner, share):
+    if winner is None:
+        return "🚛 ماشین پول دست‌نخورده رفت. هیچ محله‌ای نجنبید."
+    return f"🚛 ماشین پول به «{winner}» رسید: {fa(CITY_POT)} سکه، نفری {fa(share)}."
+
+
+def report_notice(action_id, story, author):
+    lines = ["🚩 یه خبر گزارش شده" + (f" (از {author})" if author else ""), "", story[:1000], "",
+             f"/hide {action_id}"]
+    if author:
+        lines.append(f"/ban #{action_id}")
+    return "\n".join(lines)
+
+
+def stats(numbers):
+    def share(value):
+        return f"{fa(value[0])}٪ از {fa(value[1])}" if value else "هنوز داده نداریم"
+
+    layers = "، ".join(f"لایه‌ی {fa(layer)}: {fa(count)}" for layer, count in numbers["layers"])
+    return "\n".join((
+        f"👥 بازیکنانی که بازی کرده‌اند: {fa(numbers['players'])}",
+        f"امروز: {fa(numbers['today'])}، ۷ روز اخیر: {fa(numbers['week'])}",
+        f"برگشت روز بعد: {share(numbers['next_day'])}",
+        f"برگشت بعد از یک هفته: {share(numbers['next_week'])}",
+        f"🏘 محله‌های فعال در ۷ روز: {fa(numbers['neighborhoods'])}",
+        f"گروه‌هایی که بات رو برداشتن: {fa(numbers['removed'])}",
+        f"میانه‌ی اعضای هر سرقت: {fa(numbers['crew'])}",
+        f"نقشه‌ها به تفکیک لایه‌ی داور: {layers or 'هنوز نقشه‌ای نیست'}",
+        f"گزارش به ازای هر ۱۰۰ خبر: {fa(numbers['reports'])}",
+        operation_stats(*numbers["jobs"]),
+        f"شروع عملیات دوم تا یک هفته: {share(numbers['again'])}"))
+
+
+# ---- operations
+
+BUTTON_SCOUT = "🔍 شناسایی"
+BUTTON_GYM = "🏋️ باشگاه"
+BUTTON_SHOP = "🛒 بازار"
+BUTTON_GO = "🎬 اجرای نقشه"
+BUTTON_DROP = "🗑 بی‌خیال این کار"
+BUTTON_CARD = "🔙 برگرد به کار"
+BUTTON_BACK = "🔙 برگرد به بازار"
+BUTTON_GRAB = f"🥷 کش برو (شانس {fa(odds(needed(GRAB_CHANCE)))}٪)"
+BUTTON_WENT = "⚡ بی‌نوشتن برو"
+BUTTON_RUN = "🏃 فقط بدو!"
+
+HIDDEN_LEFT = "👀 حس می‌کنی یه مانع دیگه هم هست که هنوز ندیدیش. شناسایی کن."
+TICK_MEANS = "✅ یعنی راهش رو داری؛ موقع اجرا باید تو نقشه‌ت ازش اسم ببری."
+DROPPED = "بی‌خیالش شدی. وسیله‌ها و مهارت‌هات سر جاشه."
+NEW_SCENE = "🆕 این کار رو هیچ‌کس تا حالا تو شهر نکرده بود! از حالا بقیه هم می‌تونن سراغش برن."
+NO_MODEL_GOAL = "داور الان جواب نمی‌ده و انرژیت کم نشد. چند دقیقه بعد دوباره بنویس، یا فعلاً یکی از این‌ها رو بردار:"
+NO_MODEL_STEP = "داور الان جواب نمی‌ده و انرژیت کم نشد. با دکمه‌ها ادامه بده، یا چند دقیقه بعد دوباره بنویس."
+CHASE_REJECTED = "داور این متن رو قبول نکرد. پلیس هنوز دنبالته؛ یه جور دیگه بنویس!"
+TOO_LATE = "⏰ دیر جنبیدی و مجبور شدی بی‌نقشه بدویی."
+ASK_GO = (f"🎬 لحظه‌ی اجراست ({fa(GO_COST)} انرژی).\n\n"
+          "تو یه پیام بنویس چطور از پس هر مانع برمیای و از چی استفاده می‌کنی. "
+          "چیزی که اسمش رو نیاری به حساب نمیاد، حتی اگه داشته باشیش.\n"
+          "مثلاً: «شب با نردبون از دیوار پشتی می‌رم بالا، سگ رو با استخون سرگرم می‌کنم و با دوچرخه در می‌رم».\n"
+          "یه فکر بکر هم بی‌وسیله نصف یه مانع رو حل می‌کنه.\n\n"
+          f"حوصله‌ی نوشتن نداری؟ «{BUTTON_WENT}» رو بزن تا هرچی داری خودکار به کار بره.")
+
+_STARS = "⭐"
+_MARKS = {"solved": "✅", "idea": "💡", "weak": "⚠️", "open": "❌"}
+
+
+def scene_button(card):
+    return f"{_STARS * card['tier']} {card['title']}"
+
+
+def scenes(offers):
+    """Scenes of the city: pairs of an id and a card."""
+    lines = ["🏙 کارهای درست‌وحسابی شهر (آمادگی می‌خواد، پولش هم بیشتره):"]
+    for _, card in offers:
+        lines.append(f"\n{scene_button(card)}: {card['line']}\n💰 {fa(TIERS[card['tier']][2])} سکه")
+    return "\n".join(lines)
+
+
+def card(job, claims, have, names, coins, energy):
+    """The job card. `claims` are the obstacles that the player can already solve."""
+    scene = job.card
+    lines = [f"{_STARS * scene['tier']} {scene['title']}", scene["line"],
+             f"💰 {fa(TIERS[scene['tier']][2])} سکه", "", "مانع‌ها:"]
+    if scene.get("who"):
+        lines.insert(2, f"👤 {scene['who']['name']}، {scene['who']['role']}")
+    hints = {}
+    for hint in job.hints:
+        obstacle, place = map(int, hint.split("."))
+        solution = scene["obstacles"][obstacle]["solutions"][place]
+        if f"t{solution['id']}" not in have:
+            need = f" (سطح {fa(solution['level'])})" if solution["type"] == "skill" else ""
+            hints.setdefault(obstacle, []).append(names[solution["id"]] + need)
+    for index in job.seen:
+        obstacle = scene["obstacles"][index]
+        name = obstacle["name"]
+        if index in claims:
+            lines.append(f"✅ {name}\n     ↳ {have[claims[index]]['name']}")
+        else:
+            lines.append(f"▫️ {name}")
+            if all(s["type"] == "skill" for s in obstacle["solutions"]):
+                needs = " یا ".join(f"{names[s['id']]} سطح {fa(s['level'])}" for s in obstacle["solutions"])
+                lines.append(f"     💪 فقط با تمرین تو باشگاه: {needs}")
+            elif index in hints:
+                lines.append(f"     💡 می‌گن با این می‌شه: {'، '.join(hints[index])}")
+    if len(job.seen) < len(scene["obstacles"]):
+        lines.append(HIDDEN_LEFT)
+    if claims:
+        lines += ["", TICK_MEANS]
+    spare = [thing["name"] for ref, thing in have.items()
+             if thing["type"] in ("tool", "helper") and ref not in claims.values()]
+    if spare:
+        lines += ["", f"🎒 همراهته: {'، '.join(spare)}. اگه به درد مانعی می‌خوره، موقع اجرا تو نقشه‌ت بنویس."]
+    secrets = [have[ref]["name"] for ref in job.found]
+    if secrets:
+        lines += ["", "🤫 چیزایی که فهمیدی:", *(f"• {secret}" for secret in secrets)]
+    lines += ["", f"⚡ انرژی {fa(energy)}، 💰 {fa(coins)} سکه",
+              f"قدم بعدی رو با دکمه‌ها بردار، یا خودت بنویس؛ مثلاً «با آبدارچی رفیق می‌شم» یا «می‌رم باشگاه». "
+              f"هر قدم {fa(STEP_COST)} انرژی. آماده که شدی: {BUTTON_GO}."]
+    return "\n".join(lines)
+
+
+def _rolled(step):
+    return f"🎲 {sum_line(step.roll)} آوردی، {fa(step.need)} لازم بود."
+
+
+def finding(step):
+    """What a scout brought back."""
+    if not step.ok:
+        return f"{_rolled(step)} چیزی دستگیرت نشد." + (f"\n{JAILED}" if step.jailed else "")
+    if step.what == "obstacle":
+        return f"🔍 یه مانع تازه پیدا کردی: {step.text}"
+    if step.what == "secret":
+        return f"🤫 کشف شد: {step.text}"
+    return f"💡 شنیدی با «{step.text[0]}» می‌شه از پس این براومد: {step.text[1]}"
+
+
+scouted = finding
+
+
+def bought(thing):
+    cost = fa(COSTS[thing["cost"]])
+    return (f"🤝 {thing['name']} با {cost} سکه پایه شد." if thing["type"] == "helper" else
+            f"🛒 {thing['name']} رو خریدی. {cost} سکه رفت.")
+
+
+def grabbed(thing, step):
+    if step.ok:
+        return f"🥷 {thing['name']} رو مفتی جور کردی!"
+    return f"{_rolled(step)} {thing['name']} جور نشد." + (f"\n{JAILED}" if step.jailed else "")
+
+
+def trained(name, result):
+    if result.raised:
+        return f"💪 {name} رفت روی سطح {fa(result.level)}!"
+    return f"🏋️ تمرین {name}: {fa(result.progress)} از {fa(TRAININGS)} تا سطح بعدی."
+
+
+def coached(name, level):
+    return f"💪 با مربی، {name} رفت روی سطح {fa(level)}!"
+
+
+def reply_note(reply):
+    """What came out of a text: the story of the model, then the facts of the game."""
+    if reply.status == "started":
+        return NEW_SCENE if reply.new else ""
+    fact = (finding(reply.step) if reply.move == "scout" else
+            grabbed(reply.thing, reply.step) if reply.move == "get" else
+            bought(reply.thing) if reply.move == "buy" else
+            trained(reply.thing["name"], reply.training))
+    return f"{reply.text}\n{fact}".strip()
+
+
+def train_button(name):
+    return f"🏋️ تمرین {name}"
+
+
+def coach_button(cost):
+    return f"💸 مربی، {fa(cost)} سکه"
+
+
+def gym(skills, note=""):
+    lines = [note, ""] if note else []
+    lines.append(f"🏋️ باشگاه\nهر مهارت روزی یه تمرین، {fa(TRAININGS)} تمرین یه سطح. "
+                 f"اگه {fa(FORGET_AFTER // DAY)} روز تمرین نکنی، پیشرفت نیمه‌کاره‌ت صفر می‌شه. "
+                 f"مربی همون لحظه یه سطح می‌بردت بالا، ولی هر {fa(COACH_EVERY // DAY)} روز یه بار.\n")
+    for row in skills:
+        bar = "▰" * row["level"] + "▱" * (TOP_LEVEL - row["level"])
+        half = f" ({fa(row['progress'])} از {fa(TRAININGS)})" if row["progress"] else ""
+        lines.append(f"{bar} {row['name']}{half}")
+    return "\n".join(lines)
+
+
+def shop(coins):
+    return (f"🛒 بازار ({fa(coins)} سکه داری)\n"
+            "همه‌ی این‌ها به دردت نمی‌خوره؛ خودت حدس بزن کدوم کارت رو راه می‌ندازه. ⭐ یعنی خبرش رو شنیدی.")
+
+
+def item_button(thing, owned, hinted):
+    sign = "✅" if owned else "⭐" if hinted else "🤝" if thing["type"] == "helper" else "📦"
+    return f"{sign} {thing['name']} · {fa(COSTS[thing['cost']])}"
+
+
+def item(thing, coins):
+    """A thing on offer, with what it costs and what the player has."""
+    price = f"💰 قیمتش {fa(COSTS[thing['cost']])} سکه‌ست و تو {fa(coins)} سکه داری."
+    if thing["type"] == "helper":
+        return f"🤝 {thing['name']}\nفقط برای همین کار باهاته.\n\n{price}"
+    uses = "سه تا کار دووم میاره." if thing["strong"] else "یه بار مصرفه."
+    ride = " موقع فرار هم به درد می‌خوره." if thing["vehicle"] else ""
+    return (f"📦 {thing['name']}\n{uses}{ride} اگه کار خراب بشه، از دستت می‌ره.\n\n{price}\n"
+            "می‌تونی بخریش، یا شانست رو امتحان کنی و مفتی جورش کنی (اگه نشه، یه انرژی رفته).")
+
+
+def buy_button(thing):
+    verb = "استخدامش کن" if thing["type"] == "helper" else "بخرش"
+    return f"{verb} ({fa(COSTS[thing['cost']])} سکه)"
+
+
+def _mark_lines(result):
+    ends = {"solved": " ({})", "weak": " ({} هنوز کافی نیست)", "idea": " (فکر بکر، نصفه)", "open": ""}
+    return "\n".join(f"{_MARKS[mark.state]} {mark.name}{ends[mark.state].format(mark.how)}"
+                     for mark in result.marks)
+
+
+def operation_rolling(result):
+    return f"{_mark_lines(result)}\n\nشانست {fa(result.chance)}٪ شد.\n{throw(result.need)}"
+
+
+def _dice(result):
+    if result.roll == ONE:
+        return DISASTER
+    if result.doubled:
+        return f"{LEGEND} جایزه‌ت دو برابر شد."
+    line = f"🎲 {sum_line(result.roll)} آوردی، {fa(result.need)} لازم بود."
+    if sum(result.roll) < result.need <= sum(result.roll) + 2:
+        line += " " + MISSED_BY.format(fa(result.need - sum(result.roll)))
+    return line
+
+
+def operation_result(result):
+    # the obstacles are in the message above the dice
+    lines = [_dice(result), "", ("✅ " if result.success else "❌ ") + result.story, ""]
+    if result.chase:
+        left = next(mark.name for mark in result.marks if mark.state != "solved")
+        lines += [f"💰 کیسه با {fa(result.reward)} سکه دستته، ولی از پس این برنیومدی: {left}.",
+                  "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
+    elif result.success:
+        lines.append(_paid(result))
+    else:
+        if result.penalty:
+            lines.append(JAILED)
+        lines.append("چیزایی که فهمیدی یادته و کارت هنوز بازه. وسیله‌هایی که بردی از دستت رفت.")
+    return "\n".join(lines)
+
+
+def _paid(result):
+    return coins_line(result.delta, 0, result.links, chain_bonus(result.links))
+
+
+def chase(job, now):
+    minutes = max(1, math.ceil((job.ends_at - now) / 60))
+    return (f"🚨 پلیس دنبالته و {fa(job.chase['reward'])} سکه دستته!\n"
+            f"{fa(minutes)} دقیقه وقت داری بنویسی چطور در می‌ری، یا فقط بدو.")
+
+
+def flee_rolling(result):
+    return f"🏃 شانس فرارت {fa(result.chance)}٪ شد.\n{throw(result.need)}"
+
+
+def flee_result(result):
+    lines = [_dice(result), "", ("🚨 " if result.caught else "✅ ") + result.story, ""]
+    if result.caught:
+        lines.append("نصف پول رو پلیس برداشت.")
+    lines.append(_paid(result))
+    if result.caught:
+        lines.append(JAILED)
+    return "\n".join(lines)
+
+
+def belongings(skills, tools):
+    lines = ["", "💪 " + "، ".join(f"{row['name']} {fa(row['level'])}" for row in skills)]
+    if tools:
+        lines.append("🎒 " + "، ".join(
+            row["name"] + (f" ({fa(row['uses'])} بار دیگه)" if row["uses"] > 1 else "") for row in tools))
+    return "\n".join(lines)
+
+
+def scene_report(scene_id, card):
+    obstacles = "\n".join(f"• {o['name']}" for o in card["obstacles"])
+    return (f"🚩 این کار شهر گزارش شد:\n{card['title']}\n{card['line']}\n{obstacles}\n\n"
+            f"برای برداشتنش: /drop {scene_id}")
+
+
+def owner_scenes(rows):
+    lines = [f"{row['id']}. {row['title']} ({fa(row['tier'])}) از {row['nickname']}"
+             + (" 🚫" if row["hidden"] else "") for row in rows]
+    return "کارهای تازه‌ای که بازیکن‌ها ساختن:\n" + ("\n".join(lines) or "هنوز هیچی.") + \
+           "\n\nبرای برداشتن: /drop شماره"
+
+
+def operation_stats(started, won):
+    return f"🎬 عملیات شروع‌شده: {fa(started)}، موفق: {fa(won)}"
