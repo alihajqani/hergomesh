@@ -248,7 +248,9 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
                                    task="داوری نقشه‌ی آخر")
     now = clock()
     if not answer:
-        return Reply("done", result=await by_hand(store, player_id, clock, rng, throw, written=True))
+        # Do not silently judge a written plan with the button-only fallback. The player
+        # must get another chance to have this exact kind of plan read by the referee.
+        return Reply("no_model")
     data, layer = answer
     if not data["allowed"]:
         return _rejected(store, player_id, operations.GO_COST, now)

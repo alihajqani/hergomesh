@@ -228,13 +228,20 @@ def test_a_text_may_take_the_model_a_while():
     assert waits == [freetext.TEXT_SECONDS] * 2 and freetext.TEXT_SECONDS >= 60
 
 
-def test_without_a_model_the_listed_solutions_are_used():
+def test_a_written_plan_without_a_model_stays_open_for_a_fair_retry():
     store, me = world_with_job()
     ready(store, me)
-    result = play(freetext.final, store, me, "نقشه‌ی بی‌نقص").result
-    # the player wrote a plan, so the pay for writing is theirs even without a judge
-    assert (result.chance, result.layer, result.delta, result.bonus) == (83, 3, 1100, 100)
-    assert "Cat" in result.story
+    energy = store.player(me)["energy"]
+    job = ops.current(store, me, NOW)
+
+    reply = play(freetext.final, store, me, "نقشه‌ی بی‌نقص")
+
+    assert reply.status == "no_model" and reply.result is None
+    assert store.player(me)["energy"] == energy
+    assert ops.current(store, me, NOW).id == job.id
+    assert ops.current(store, me, NOW).state == "open"
+    assert me not in store.busy
+    assert reply.referee.asked  # the request was made, but no fallback dice were rolled
 
 
 def test_by_hand_needs_no_model():
@@ -261,8 +268,9 @@ def test_a_final_plan_shows_its_odds_and_then_uses_the_dice_of_telegram():
         seen.append((odds.chance, odds.need, [mark.state for mark in odds.marks], me in store.busy))
         return (1, 1)
 
-    result = play(freetext.final, store, me, "نقشه‌ی بی‌نقص", throw=throw).result
-    assert seen == [(83, 5, ["solved"] * 5, True)]  # nothing else happens while the dice roll
+    result = play(freetext.final, store, me, "نقشه‌ی بی‌نقص",
+                  {"uses": [], "ideas": [], **ENDS}, throw=throw).result
+    assert seen == [(3, 12, ["open"] * 5, True)]  # nothing else happens while the dice roll
     assert (result.roll, result.success, result.penalty) == ((1, 1), False, "jail")
     assert me not in store.busy
 

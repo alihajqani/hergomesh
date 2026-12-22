@@ -70,11 +70,11 @@ class Screens:
     def _scene_rows(self, offers):
         return [(Button(texts.scene_button(card), f"scene:{scene_id}"),) for scene_id, card in offers]
 
-    async def _no_model(self, tg_id, message_id, player_id):
-        """The model did not answer: the same things can be done with buttons."""
+    async def _no_model(self, tg_id, message_id, player_id, note=None):
+        """The model did not answer: keep the job open and explain what can be retried."""
         job = operations.current(self.store, player_id, self.clock())
         if job:
-            await self._show_card(tg_id, message_id, job, texts.NO_MODEL_STEP)
+            await self._show_card(tg_id, message_id, job, note or texts.NO_MODEL_STEP)
             return
         offers = self._offered_scenes(player_id)
         await self._finish(tg_id, message_id, f"{texts.NO_MODEL_GOAL}\n{texts.scenes(offers)}",
@@ -355,7 +355,8 @@ class Screens:
         if reply.status == "done":
             await self._show_result(tg_id, message_id, player_id, reply.result, fleeing)
         elif reply.status == "no_model":
-            await self._no_model(tg_id, message_id, player_id)
+            note = texts.NO_MODEL_FINAL if final and not fleeing else None
+            await self._no_model(tg_id, message_id, player_id, note)
         elif reply.status == "rejected":
             await self._finish(tg_id, message_id, texts.CHASE_REJECTED if fleeing else texts.REJECTED,
                                self._chase_rows() if fleeing else

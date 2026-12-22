@@ -53,6 +53,23 @@ def last_buttons(town):
 
 # ---- by buttons
 
+def test_failed_final_judging_keeps_the_job_open_and_explains_the_free_retry():
+    town = town_with()
+    player_id = me(town)["id"]
+    energy = town.store.player(player_id)["energy"]
+    tap(town, "go")
+
+    town.dm(ME, "my detailed plan")
+
+    result = town.sent[-1]
+    assert words.NO_MODEL_FINAL in result.text
+    assert "دوباره بفرست" in result.text and "تاسی هم نریختیم" in result.text
+    assert "go" in town.buttons(result)
+    assert town.store.player(player_id)["energy"] == energy
+    assert job(town).state == "open"
+    assert town.rolled == []
+
+
 def test_slow_work_edits_the_same_waiting_message_with_elapsed_time():
     town = Town()
 
