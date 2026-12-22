@@ -53,6 +53,26 @@ def last_buttons(town):
 
 # ---- by buttons
 
+def test_slow_work_edits_the_same_waiting_message_with_elapsed_time():
+    town = Town()
+
+    async def exercise():
+        message_id = await town.app._send(ME, words.WAITING)
+
+        async def slow_work():
+            await asyncio.sleep(0.03)
+            return "done"
+
+        return await town.app._wait_with_progress(ME, message_id, slow_work(), intervals=(0.001,))
+
+    assert town.run(exercise()) == "done"
+    edits = [message for message in town.sent if isinstance(message, Edit)]
+    assert edits and all(message.message_id == 1 for message in edits)
+    assert all("ثانیه گذشته" in message.text for message in edits)
+    assert all("٪" not in message.text and "%" not in message.text for message in edits)
+    assert len([message for message in town.sent if isinstance(message, Send)]) == 1
+
+
 def test_the_jobs_key_offers_scenes_of_the_city():
     town = Town()
     town.dm(ME, words.KEY_JOBS)

@@ -4,7 +4,9 @@ A part of `App`. A button changes the message it sits under; a text gets a messa
 which first says that the referee is thinking.
 """
 
+import asyncio
 import logging
+import time
 
 from hergomesh import stats
 from hergomesh.bot import texts
@@ -21,6 +23,38 @@ OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
 
 
 class Screens:
+    async def _wait_with_progress(self, chat_id, message_id, work, intervals=(15, 35, 55)):
+        """Await slow model-backed work while editing one truthful status message.
+
+        No progress percentage is shown because the provider does not expose one. The
+        intervals are elapsed seconds and are injectable so this behavior is testable.
+        """
+        task = asyncio.create_task(work)
+        started = time.monotonic()
+        try:
+            for elapsed in intervals:
+                done, _ = await asyncio.wait(
+                    {task}, timeout=max(0, elapsed - (time.monotonic() - started)))
+                if done:
+                    return task.result()
+                if message_id is not None:
+                    seconds = max(1, round(time.monotonic() - started))
+                    await self._finish(chat_id, message_id, texts.waiting_for(seconds))
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=20)
+                if done:
+                    return task.result()
+                if message_id is not None:
+                    seconds = max(1, round(time.monotonic() - started))
+                    await self._finish(chat_id, message_id, texts.waiting_for(seconds))
+        finally:
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
     # ---- what is on offer
 
     def _offered_scenes(self, player_id):
@@ -306,7 +340,9 @@ class Screens:
         words = texts.step_rolling if how is freetext.step else self._rolling_words(fleeing)
         options = {} if how is freetext.goal else {"throw": self._thrower(tg_id, message_id, words, thrown)}
         try:
-            reply = await how(self.store, self.referee, player_id, text, self.clock, self.rng, **options)
+            reply = await self._wait_with_progress(
+                tg_id, message_id,
+                how(self.store, self.referee, player_id, text, self.clock, self.rng, **options))
         except Refused as refused:
             await self._finish(tg_id, None if thrown else message_id, texts.REFUSED[refused.code],
                                self._escape_rows(player_id))

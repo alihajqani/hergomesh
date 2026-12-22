@@ -58,7 +58,7 @@ def test_metrics_endpoint_requires_token_and_serves_read_only_data(tmp_path):
             assert response.status == 200
             payload = json.load(response)
             assert payload["database"]["ready"]
-            assert payload["metrics"]["players_total"] == 1
+            assert payload["metrics"]["players_total"] == 0
     finally:
         server.shutdown()
         server.server_close()

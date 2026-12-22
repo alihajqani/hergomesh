@@ -498,9 +498,11 @@ class App(Screens):
         message_id = await self._send(tg_id, texts.WAITING)
         thrown = []
         try:
-            outcome = await plans.submit_plan(self.store, self.referee, player["id"], text,
-                                              self.clock, self.rng, message_id, **ready,
-                                              throw=self._thrower(tg_id, message_id, texts.rolling, thrown))
+            outcome = await self._wait_with_progress(
+                tg_id, message_id,
+                plans.submit_plan(self.store, self.referee, player["id"], text,
+                                  self.clock, self.rng, message_id, **ready,
+                                  throw=self._thrower(tg_id, message_id, texts.rolling, thrown)))
         except Refused as refused:
             await self._finish(tg_id, message_id, texts.REFUSED[refused.code],
                                self._escape_rows(player["id"]))

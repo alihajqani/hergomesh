@@ -329,6 +329,7 @@ def test_start_without_a_token_says_what_is_missing(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     config = Config("", None, None, ":memory:", 3, [])
     monkeypatch.setattr(start, "load_config", lambda: config)
+    monkeypatch.setattr(start, "supports_python", lambda version: True)
     with pytest.raises(SystemExit, match="BOT_TOKEN"):
         start.main()
     assert list(tmp_path.iterdir()) == []  # a failed start leaves no log folder
