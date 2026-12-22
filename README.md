@@ -66,6 +66,18 @@ Run only one copy of the bot. Everything is stored in `hergomesh.db`. To back it
 sqlite3 hergomesh.db ".backup backup.db"
 ```
 
+## Admin panel
+
+A read-only local dashboard shows active players, activity, operation outcomes, neighborhoods, model request counts and a recent action feed. It reads the same `DB_PATH` from `.env` as the bot and refreshes every 8 seconds. Run it in a second terminal while the bot is running:
+
+```bash
+export ADMIN_PANEL_TOKEN="$(.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+echo "$ADMIN_PANEL_TOKEN"  # paste this into the dashboard login
+.venv/bin/python -m hergomesh.admin_panel
+```
+
+Open `http://127.0.0.1:8765` and enter the token. The panel binds to localhost by default, requires a token, and opens SQLite read-only. Keep the token private. Stop the panel with `Ctrl+C`.
+
 ## Logs, the journal and the hourly report
 
 Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day, and nothing is deleted:

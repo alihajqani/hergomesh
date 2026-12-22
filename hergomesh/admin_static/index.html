@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>کنسول هرج‌ومرج</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="scanlines" aria-hidden="true"></div>
+  <div id="login" class="login-shade">
+    <form id="login-form" class="login-card">
+      <div class="mark">H<span>:</span>M</div>
+      <div class="eyebrow">SECURE ADMIN ACCESS</div>
+      <h1>ورود به کنسول</h1>
+      <p>توکن پنل را از محیط اجرای سرور وارد کن.</p>
+      <label for="token">ADMIN PANEL TOKEN</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="توکن دسترسی" required>
+      <button type="submit">اتصال امن <span>↵</span></button>
+      <div id="login-error" class="login-error" role="alert"></div>
+      <small>فقط دسترسی خواندن · اطلاعات بازی تغییر نمی‌کند</small>
+    </form>
+  </div>
+
+  <div id="app" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">H<span>:</span>M</div><div><b>هرج‌ومرج</b><small>کنسول مدیر</small></div></div>
+      <div class="side-label">مرکز عملیات</div>
+      <a class="nav active" href="#overview"><span class="nav-icon">▦</span>نمای کلی</a>
+      <a class="nav" href="#activity"><span class="nav-icon">⌁</span>رویدادهای بازی</a>
+      <div class="sidebar-bottom">
+        <div class="db-status"><i id="db-dot"></i><div><b id="db-label">در حال بررسی دیتابیس</b><small>SQLite · فقط‌خواندنی</small></div></div>
+        <button id="logout" class="logout">خروج امن <span>↗</span></button>
+        <div class="version">HERGOMESH / OPS-01</div>
+      </div>
+    </aside>
+
+    <main class="main" id="overview">
+      <header class="topbar">
+        <div><div class="crumb">شهر هرج‌ومرج <span>/</span> کنسول مدیر</div><h1>نمای زنده‌ی شهر</h1></div>
+        <div class="top-actions"><div class="live-pill"><i></i> زنده</div><div id="clock" class="clock">--:--:--</div><button id="refresh" class="refresh" title="تازه‌سازی">⟳</button></div>
+      </header>
+      <div id="notice" class="notice hidden"></div>
+
+      <section class="metrics-grid" aria-label="شاخص‌های اصلی">
+        <article class="metric-card"><div class="metric-top"><span>بازیکن‌های فعال امروز</span><span class="metric-icon green">◉</span></div><div id="active-today" class="metric-value">—</div><div class="metric-foot">بر پایه‌ی فعالیت ثبت‌شده‌ی امروز</div></article>
+        <article class="metric-card"><div class="metric-top"><span>کل بازیکن‌ها</span><span class="metric-icon blue">♙</span></div><div id="players-total" class="metric-value">—</div><div class="metric-foot">حساب‌های فعال در شهر</div></article>
+        <article class="metric-card"><div class="metric-top"><span>کنش‌های ۲۴ ساعت اخیر</span><span class="metric-icon amber">⌁</span></div><div id="actions-24h" class="metric-value">—</div><div class="metric-foot">عملیات و رویدادهای ثبت‌شده</div></article>
+        <article class="metric-card"><div class="metric-top"><span>نرخ موفقیت ۷ روزه</span><span class="metric-icon pink">◈</span></div><div class="metric-value"><span id="win-rate">—</span><small>%</small></div><div class="metric-foot">نتیجه‌ی کنش‌های ثبت‌شده</div></article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel chart-panel">
+          <div class="panel-head"><div><div class="eyebrow">PLAYER ACTIVITY</div><h2>فعالیت هفتگی</h2></div><span class="tag">۷ روز گذشته</span></div>
+          <div class="chart-wrap"><div id="chart-y" class="chart-y"></div><svg id="activity-chart" viewBox="0 0 700 220" preserveAspectRatio="none" role="img" aria-label="نمودار فعالیت روزانه"></svg></div>
+          <div id="chart-x" class="chart-x"></div>
+        </article>
+        <article class="panel system-panel">
+          <div class="panel-head"><div><div class="eyebrow">SYSTEM LOAD</div><h2>وضعیت سیستم</h2></div><span class="pulse">● LIVE</span></div>
+          <div class="system-row"><span>محله‌های فعال</span><b id="neighborhoods">—</b></div>
+          <div class="system-row"><span>عملیات آغازشده · ۲۴ساعت</span><b id="jobs-24h">—</b></div>
+          <div class="system-row"><span>جایزه‌ی مأموریت‌ها · امروز</span><b id="missions-claimed">—</b></div>
+          <div class="system-row"><span>درخواست‌های مدل · امروز</span><b id="llm-total">—</b></div>
+          <div id="llm-providers" class="provider-list"><span class="muted">در انتظار داده…</span></div>
+          <div class="system-note"><span class="shield">⬡</span><span>اتصال دیتابیس فقط‌خواندنی است؛ پنل داده‌ی بازی را تغییر نمی‌دهد.</span></div>
+        </article>
+      </section>
+
+      <section id="activity" class="panel activity-panel">
+        <div class="panel-head"><div><div class="eyebrow">RECENT SIGNALS</div><h2>آخرین رویدادهای بازی</h2></div><span id="last-update" class="tag">هنوز به‌روزرسانی نشده</span></div>
+        <div class="table-wrap"><table><thead><tr><th>زمان</th><th>بازیکن</th><th>نوع کنش</th><th>نتیجه</th><th>سکه</th></tr></thead><tbody id="activity-rows"><tr><td colspan="5" class="empty">در انتظار داده‌ی بازی…</td></tr></tbody></table></div>
+      </section>
+      <footer><span>HERGOMESH ADMIN CONSOLE</span><span>خواندن خودکار هر ۸ ثانیه · زمان محلی مرورگر</span></footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -8,3 +8,6 @@ dependencies = ["aiogram>=3,<4"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+hergomesh = ["admin_static/*.html", "admin_static/*.css", "admin_static/*.js"]
