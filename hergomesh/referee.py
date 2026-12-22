@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 
 from hergomesh.game.rules import clean_text
 
@@ -23,6 +24,8 @@ FAILURE_LIMIT = 3
 COOL_DOWN = 300.0
 RETRY_AFTER = 1.0  # seconds before the second try after a dropped connection
 CROWDED_AFTER = (3.0, 8.0)  # seconds before the next tries after "too many requests"
+RATE_LIMIT_COOLDOWN = 30.0  # stop repeated player messages from hammering a 429 provider
+MAX_INLINE_RETRY = 15.0  # longer Retry-After: skip this provider and try the next lane
 # Answers about this one request. They say nothing about the health of the provider.
 REQUEST_ERRORS = (400, 403, 422, 451)
 _CONTENT_ERROR = re.compile(r"content.?(?:filter|policy|exists.risk)|moderation|sensitive|flagged",
@@ -121,6 +124,21 @@ def _dropped(error) -> bool:
     if isinstance(error, urllib.error.URLError) and not isinstance(error, urllib.error.HTTPError):
         error = error.reason
     return isinstance(error, ConnectionError)
+
+
+def _retry_after_seconds(error) -> float | None:
+    """Parse a provider's standard Retry-After header, either seconds or an HTTP date."""
+    headers = getattr(error, "headers", None)
+    value = headers.get("Retry-After") if headers else None
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        try:
+            return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError):
+            return None
 
 
 def http_transport(url: str, api_key: str, body: dict, timeout: float) -> str:
@@ -233,7 +251,12 @@ class Referee:
                 if _dropped(error) and not dropped:
                     dropped, pause = True, self._retry_after
                 elif getattr(error, "code", None) == 429 and pauses:
-                    pause = pauses.pop(0)
+                    fallback = pauses.pop(0)
+                    pause = _retry_after_seconds(error)
+                    if pause is None:
+                        pause = fallback
+                    elif pause > MAX_INLINE_RETRY:
+                        raise
                 else:
                     raise
                 if not self._allowed_today(provider):
@@ -310,6 +333,12 @@ class Referee:
                 self._note(task, user, "", started, ok=False, error=f"{type(error).__name__} {code}".strip())
                 if code in REQUEST_ERRORS:
                     continue  # one player's text must not close the provider for everyone
+                if code == 429:
+                    delay = _retry_after_seconds(error) or RATE_LIMIT_COOLDOWN
+                    delay = min(max(delay, RATE_LIMIT_COOLDOWN), COOL_DOWN)
+                    lane.failures = 0
+                    lane.open_until = max(lane.open_until, self._clock() + delay)
+                    continue  # cool down this provider; try the next configured lane
                 lane.failures += 1
                 if lane.failures >= FAILURE_LIMIT:
                     lane.failures = 0

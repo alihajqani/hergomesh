@@ -293,8 +293,50 @@ def test_ask_without_a_model_is_none():
     assert asyncio.run(Referee([]).ask("p", {}, read_json)) is None
 
 
-def too_many():
-    return HTTPError("http://x", 429, "Too many requests", Message(), None)
+def too_many(retry_after=None):
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return HTTPError("http://x", 429, "Too many requests", headers, None)
+
+
+def test_a_crowded_provider_honors_a_short_retry_after_header(monkeypatch):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr("hergomesh.referee.asyncio.sleep", sleep)
+    fake = Fake(k1=[too_many(2), GOOD])
+    answer = asyncio.run(Referee([ONE], transport=fake, crowded_after=(5,)).ask(
+        "prompt", {}, read_json))
+    assert answer == ({"allowed": True, "kind": "theft", "difficulty": 2,
+                       "success_text": "Cat robbed the bank.", "fail_text": "Cat got caught."}, 1)
+    assert waits == [2.0]
+
+
+def test_a_long_retry_after_skips_to_the_backup_and_cools_down_primary():
+    now = [100.0]
+    fake = Fake(k1=too_many(120), k2=GOOD)
+    referee = Referee([ONE, TWO], transport=fake, clock=lambda: now[0])
+    answer = asyncio.run(referee.ask("prompt", {}, read_json))
+    assert answer[1] == 2
+    assert [key for _, key, _ in fake.calls] == ["k1", "k2"]
+    assert referee._lanes[0].open_until == 220
+
+
+def test_repeated_429s_cool_down_a_provider_instead_of_hammering_it():
+    now = [100.0]
+    fake = Fake(k1=[too_many(), too_many(), too_many(), GOOD])
+    referee = Referee([ONE], transport=fake, clock=lambda: now[0], crowded_after=(0, 0))
+
+    assert asyncio.run(referee.ask("prompt", {}, read_json)) is None
+    assert len(fake.calls) == 3  # one attempt and the two bounded retries
+    assert asyncio.run(referee.ask("prompt", {}, read_json)) is None
+    assert len(fake.calls) == 3  # the open circuit avoids another burst of 429s
+    now[0] += 31
+    assert asyncio.run(referee.ask("prompt", {}, read_json))[1] == 1
+    assert len(fake.calls) == 4
 
 
 def test_a_crowded_provider_is_asked_again_after_a_pause():
