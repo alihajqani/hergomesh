@@ -46,11 +46,12 @@ python3 scripts/try_operations.py
 
 This one tries operations: lazy, middling and careful plans for 10 scenes with the same tools, new goals, steps, and texts that must be refused. It passes when the careful plan beats the lazy one in at least 9 of 10 scenes. It takes some minutes, because a free model refuses many requests at once. `INCONCLUSIVE` means that the service left too many scenes unanswered to judge the model; run it again later.
 
-Two smaller trials, on a city that lives only in memory:
+Smaller trials, on a city that lives only in memory:
 
 ```bash
 python3 scripts/try_early.py    # which texts does the model read as a whole plan?
 python3 scripts/try_scenes.py   # careful and lazy plans for the five scenes of the first trial
+python3 scripts/try_names.py    # does the model keep the names that players give to people and tools?
 python3 scripts/try_speed.py    # how long do five game requests take, with this key and model?
 ```
 
@@ -101,7 +102,7 @@ Add the bot to the group. If you make it an admin (with no rights), it can check
 
 Everything can be played with buttons:
 
-- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Keys stay under the text box for jobs, people, today's missions, your status, the richest players and a short help menu. A prisoner also gets a button to try an escape. `/start` brings the keys; `/help` opens the short, sectioned guide; `/missions` shows three daily goals with coin rewards.
+- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Keys stay under the text box for jobs, people, today's missions, your status, the richest players and a short help menu. A prisoner gets buttons to try an escape and, once in each stay, to hear something about the open job from a cellmate or to train. `/start` brings the keys; `/help` opens the short, sectioned guide; `/missions` shows three daily goals with coin rewards.
 - **In a group**, buttons under the bot's messages start a heist, show the richest players and set the neighborhood. `/start` posts them again.
 
 ## Commands

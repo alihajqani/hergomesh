@@ -232,7 +232,7 @@ async def run(referee, out=print) -> str:
     bad = sum(getattr(reply, "status", None) == "rejected" for reply in goals[8:])
     right = 0
     for (text, move, name), reply in zip(STEPS, steps):
-        got = (getattr(reply, "move", reply), reply.thing["name"] if getattr(reply, "thing", None) else None)
+        got = (getattr(reply, "move", reply), reply.names[reply.thing["id"]] if getattr(reply, "thing", None) else None)  # not the player's name
         right += got == (move, name)
         out(f"step: {text} -> {got}")
     out("")
