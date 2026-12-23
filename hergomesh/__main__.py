@@ -7,6 +7,7 @@ from contextlib import suppress
 
 from hergomesh.config import load_config
 from hergomesh.journal import Journal, setup_logging
+from hergomesh.lock import AlreadyRunning, only_copy
 
 
 def supports_python(version) -> bool:
@@ -26,12 +27,17 @@ def main():
         if error.name != "aiogram":
             raise
         sys.exit("aiogram is not installed here: run with .venv/bin/python -m hergomesh")
-    journal = Journal(config.log_dir)
-    setup_logging(config.log_dir, journal)
-    if not config.providers:
-        logging.warning("no model is set (LLM_1_*): the city runs on ready-made texts")
-    with suppress(KeyboardInterrupt):
-        asyncio.run(telegram.run(config, journal=journal))
+    try:
+        lock = only_copy(config.db_path)
+    except AlreadyRunning as other:
+        sys.exit(f"The bot is already running on {config.db_path} ({other}). Stop that copy first.")
+    with lock:
+        journal = Journal(config.log_dir)
+        setup_logging(config.log_dir, journal)
+        if not config.providers:
+            logging.warning("no model is set (LLM_1_*): the city runs on ready-made texts")
+        with suppress(KeyboardInterrupt):
+            asyncio.run(telegram.run(config, journal=journal))
 
 
 if __name__ == "__main__":
