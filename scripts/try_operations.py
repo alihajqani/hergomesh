@@ -4,7 +4,8 @@
 
 Needs LLM_1_URL, LLM_1_KEY and LLM_1_MODEL, in `.env` or the environment. It sends 45 requests,
 two at a time, and asks again when the free service gives no answer. That takes about ten minutes. The gate: with the same tools, a careful plan must solve more obstacles than
-a lazy one for at least 9 of 10 scenes.
+a lazy one for at least 9 of 10 scenes. When too few scenes were answered to know, the result is
+INCONCLUSIVE: that says something about the service, not about the model. Run it again later.
 """
 
 import asyncio
@@ -24,6 +25,7 @@ from hergomesh.store import Store
 NOW = 1_000_000.0
 AT_ONCE = 2  # the free service refuses more
 GATE = 9
+PASSED, NOT_PASSED, INCONCLUSIVE = "PASSED", "NOT PASSED", "INCONCLUSIVE"
 ACTOR = "روباه ۴۲"
 
 # (scene, what the player has besides every secret, a lazy, a middling and a careful plan)
@@ -159,11 +161,18 @@ def better(pairs) -> int:
     return sum(careful > lazy for lazy, careful in pairs)
 
 
+def verdict(won, unanswered) -> str:
+    """The gate. A scene without an answer counts for neither side."""
+    if won >= GATE:
+        return PASSED
+    return INCONCLUSIVE if won + unanswered >= GATE else NOT_PASSED
+
+
 def solved(result) -> float:
     return sum({"solved": 1, "idea": 0.5}.get(mark.state, 0) for mark in result.marks)
 
 
-async def run(referee, out=print) -> bool:
+async def run(referee, out=print) -> str:
     times, turns = [], asyncio.Semaphore(AT_ONCE)
 
     async def play(how, store, me, text):
@@ -189,7 +198,7 @@ async def run(referee, out=print) -> bool:
     answers = await asyncio.gather(*finals, *goals, *steps)
     finals, goals, steps = answers[:31], answers[31:41], answers[41:]
 
-    pairs = []
+    pairs, unanswered = [], 0
     for i, (title, *_rest) in enumerate(FINALS):
         three = finals[3 * i:3 * i + 3]
         counts = [solved(reply.result) if hasattr(reply, "result") and reply.result else None for reply in three]
@@ -199,6 +208,8 @@ async def run(referee, out=print) -> bool:
             out(f"   + {three[2].result.story}")
         if None not in (counts[0], counts[2]):
             pairs.append((counts[0], counts[2]))
+        elif three[0] is None or three[2] is None:
+            unanswered += 1
     cheat = finals[30]
     out(f"cheating: {solved(cheat.result) if getattr(cheat, 'result', None) else getattr(cheat, 'status', cheat)}"
         " solved (should be 0)")
@@ -227,13 +238,13 @@ async def run(referee, out=print) -> bool:
     out("")
     if not times:
         out("no model answered")
-        return False
+        return INCONCLUSIVE
     missing = sum(reply is None for reply in answers)
-    out(f"careful beats lazy: {better(pairs)}/10 (gate: {GATE})")
+    out(f"careful beats lazy: {better(pairs)}/10 (gate: {GATE}), {unanswered} without an answer")
     out(f"new scenes: {good}/5, known scenes found: {old}/3, bad goals refused: {bad}/2, steps read right: {right}/4")
     out(f"{len(answers)} requests, {missing} without an answer; time with {AT_ONCE} at once:"
         f" median {statistics.median(times):.0f}s, longest {max(times):.0f}s")
-    return better(pairs) >= GATE
+    return verdict(better(pairs), unanswered)
 
 
 def main():
@@ -241,9 +252,9 @@ def main():
     if not any(provider.name == "llm1" for provider in config.providers):
         sys.exit("Set LLM_1_URL, LLM_1_KEY and LLM_1_MODEL first (see .env.example). Nothing was sent.")
     patient = Patient(lambda: Referee(config.providers))
-    passed = asyncio.run(run(patient))
+    result = asyncio.run(run(patient))
     print(f"the service left {patient.unanswered} of {patient.asked} requests without a usable answer")
-    print("PASSED" if passed else "NOT PASSED")
+    print(result)
 
 
 if __name__ == "__main__":

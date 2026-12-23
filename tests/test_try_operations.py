@@ -16,12 +16,19 @@ def test_every_trial_scene_and_thing_exists_and_the_careful_plan_could_win():
 
 def test_without_a_model_the_trial_says_so_and_does_not_pass():
     lines = []
-    assert asyncio.run(trial.run(FakeReferee(), lines.append)) is False
+    assert asyncio.run(trial.run(FakeReferee(), lines.append)) == trial.INCONCLUSIVE
     assert "no model answered" in "\n".join(lines)
 
 
 def test_the_gate_compares_careful_with_lazy():
     assert trial.better([(0, 4), (1, 4), (2, 2)]) == 2
+
+
+def test_scenes_without_an_answer_fail_the_model_only_if_they_could_not_save_it():
+    assert trial.verdict(won=9, unanswered=1) == trial.PASSED
+    assert trial.verdict(won=8, unanswered=0) == trial.NOT_PASSED
+    assert trial.verdict(won=8, unanswered=1) == trial.INCONCLUSIVE
+    assert trial.verdict(won=6, unanswered=2) == trial.NOT_PASSED
 
 
 def test_the_trial_asks_again_when_the_service_does_not_answer():
