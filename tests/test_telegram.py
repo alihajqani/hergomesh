@@ -4,6 +4,8 @@ Needs aiogram: run with `.venv/bin/python -m pytest`.
 """
 
 import asyncio
+import logging
+import time
 from contextlib import suppress
 from types import SimpleNamespace
 
@@ -13,15 +15,15 @@ pytest.importorskip("aiogram")
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramNetworkError,
-                                TelegramRetryAfter, TelegramServerError)
+from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramConflictError,
+                                TelegramNetworkError, TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import (AnswerCallbackQuery, EditMessageText, GetChatMember, GetMe,
                              GetUpdates, SendDice, SendMessage, SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
 
 from fakes import Dice, FakeReferee
 from hergomesh import __main__ as start
-from hergomesh.journal import Journal
+from hergomesh.journal import Journal, JournalHandler
 from hergomesh.bot import telegram, texts
 from hergomesh.bot.controller import App, Edit, Popup, Send
 from hergomesh.config import Config
@@ -50,6 +52,7 @@ class FakeTelegram(BaseSession):
         self.dice_failures = []  # raised by the next dice
         self.answer_failure = None
         self.member_status = "member"
+        self.poll_failures = []  # raised by the next long polls
         self.closed = False
 
     async def close(self):
@@ -61,6 +64,8 @@ class FakeTelegram(BaseSession):
 
     async def make_request(self, bot, method, timeout=None):
         if isinstance(method, GetUpdates):
+            if self.poll_failures:
+                raise self.poll_failures.pop(0)
             if not self.updates:
                 await asyncio.sleep(3600)
             batch, self.updates = self.updates, []
@@ -323,6 +328,73 @@ def test_run_answers_a_message_and_closes_the_session(tmp_path):
     kinds = [entry["kind"] for entry in journal.read(0, 4e9)]
     assert kinds[:2] == ["player", "bot"]  # the running bot fills the journal
     assert len(session.of(SetMyCommands)) == 2 and session.closed
+
+
+def polling(tmp_path, failures, until):
+    """Run the bot through these failed polls and one message; what the journal and session hold."""
+    session = FakeTelegram([{"update_id": 1, "message": {
+        "message_id": 1, "date": SENT_AT, "chat": {"id": 7, "type": "private"},
+        "from": user(7), "text": "/start"}}])
+    session.poll_failures = failures
+    journal = Journal(tmp_path / "logs")
+    handler = JournalHandler(journal)
+    root = logging.getLogger()
+    root.addHandler(handler)
+
+    async def scenario():
+        bot = asyncio.create_task(telegram.run(
+            Config("42:TEST", None, None, str(tmp_path / "city.db"), 3, []), session=session, journal=journal))
+        for _ in range(1000):
+            if until(session, journal):
+                break
+            await asyncio.sleep(0.01)
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        root.removeHandler(handler)
+    return session, journal
+
+
+def test_an_outage_is_one_line_in_the_journal_and_no_alarm(tmp_path):
+    down = [TelegramNetworkError(GetUpdates(), "cannot connect") for _ in range(2)]
+    session, journal = polling(tmp_path, down, lambda session, _: session.of(SendMessage))
+    assert session.of(SendMessage)  # it came back and answered
+    logs = [e for e in journal.read(0, 4e9) if e["kind"] == "log"]
+    assert len(logs) == 1 and "cannot be reached" in logs[0]["text"]
+    assert journal.alarms == []
+    assert not logging.getLogger("aiogram.dispatcher").filters  # nothing is left behind
+
+
+def test_after_being_off_the_running_bot_tells_the_owner(tmp_path):
+    path = str(tmp_path / "city.db")
+    store = Store(path)
+    store.meta_set("telegram_at", time.time() - 3600)
+    store.db.close()
+    session = FakeTelegram()
+
+    async def scenario():
+        bot = asyncio.create_task(telegram.run(Config("42:TEST", 1, None, path, 3, []), session=session))
+        for _ in range(200):
+            if session.of(SendMessage):
+                break
+            await asyncio.sleep(0.01)
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
+
+    asyncio.run(scenario())
+    [notice] = session.of(SendMessage)
+    assert notice.chat_id == 1 and "۱ ساعت" in notice.text
+
+
+def test_another_copy_with_the_same_token_is_an_alarm(tmp_path):
+    conflict = TelegramConflictError(GetUpdates(), "terminated by other getUpdates request")
+    _, journal = polling(tmp_path, [conflict], lambda _, journal: journal.alarms)
+    assert "terminated by other" in journal.alarms[0]
 
 
 def test_start_without_a_token_says_what_is_missing(monkeypatch, tmp_path):

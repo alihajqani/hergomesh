@@ -3,6 +3,7 @@
 from hergomesh.bot import texts as words
 from hergomesh.bot.controller import Send
 from hergomesh.journal import ACTOR, Journal
+from hergomesh.link import Link
 from test_controller import Town
 
 OWNER = 1
@@ -113,6 +114,75 @@ def test_an_error_reaches_the_owner_at_once_but_at_most_every_ten_minutes(tmp_pa
     assert to_owner(town.tick(after=60)) == []
     later = to_owner(town.tick(after=600))
     assert len(later) == 1 and "provider llm1" in later[0]
+
+
+def losing(town, lost):
+    """Telegram refuses everything while `lost` holds something."""
+    arrive = town.app._direct
+
+    async def out(message):
+        return None if lost else await arrive(message)
+
+    town.app._direct = out
+
+
+def test_an_alarm_that_did_not_arrive_is_sent_again(tmp_path):
+    town = journaled(tmp_path, owner_id=OWNER)
+    lost = [True]
+    losing(town, lost)
+    town.app.journal.alarms.append("disk is full")
+    assert to_owner(town.tick()) == []
+    lost.clear()
+    town.app.journal.alarms.append("tick failed")
+    later = to_owner(town.tick(after=600))
+    assert len(later) == 1 and "disk is full" in later[0] and "۱" in later[0]
+    assert to_owner(town.tick(after=600)) == []
+
+
+def test_an_alarm_raised_while_another_is_on_its_way_is_not_forgotten(tmp_path):
+    town = journaled(tmp_path, owner_id=OWNER)
+    arrive = town.app._direct
+
+    async def out(message):
+        town.app.journal.alarms.append("a second one")
+        town.app._direct = arrive
+        return await arrive(message)
+
+    town.app._direct = out
+    town.app.journal.alarms.append("the first one")
+    assert len(to_owner(town.tick())) == 1
+    assert "a second one" in to_owner(town.tick(after=600))[0]
+
+
+def connected(tmp_path):
+    town = journaled(tmp_path, owner_id=OWNER)
+    town.app.link = Link(town.store, lambda: town.now)
+    town.app.link.started()
+    return town
+
+
+def test_nothing_is_tried_during_an_outage_and_its_length_is_told_once_after_it(tmp_path):
+    town = connected(tmp_path)
+    town.app.journal.alarms.append("disk is full")
+    town.app.link.lost(OSError("no route"))
+    assert to_owner(town.tick(after=6946)) == []
+    town.app.link.reached()
+    sent = to_owner(town.tick())
+    assert sum("disk is full" in text for text in sent) == 1
+    assert sum("۱ ساعت و ۵۶ دقیقه" in text for text in sent) == 1
+    assert to_owner(town.tick(after=600)) == []
+
+
+def test_an_outage_notice_that_did_not_arrive_is_sent_again(tmp_path):
+    town = connected(tmp_path)
+    lost = [True]
+    losing(town, lost)
+    town.now += 600
+    town.app.link.reached()
+    assert to_owner(town.tick()) == []
+    lost.clear()
+    town.app.link.reached()
+    assert sum("۱۰ دقیقه" in text for text in to_owner(town.tick(after=600))) == 1
 
 
 def test_without_a_journal_nothing_is_reported(tmp_path):

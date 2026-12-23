@@ -11,6 +11,7 @@ from contextlib import suppress
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError)
+from aiogram.methods import GetUpdates
 from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
                            BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated,
                            InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message,
@@ -19,6 +20,7 @@ from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
 from hergomesh.bot.messages import Edit, Popup, Roll, Send
+from hergomesh.link import Link
 from hergomesh.referee import Referee
 from hergomesh.store import Store
 
@@ -32,6 +34,7 @@ ANSWER_WITHIN = 5  # Telegram forgets a tap after some seconds
 FINISH_PLANS = 30  # seconds that running plans get when the bot stops
 FINISH_TICKS = 10
 GROUPS = {"group", "supergroup"}
+NO_ANSWER = (TelegramNetworkError, TelegramServerError, ClientDecodeError)
 
 
 def markup(rows):
@@ -87,7 +90,7 @@ class Outbox:
                 return await self._deliver(message)
             except TelegramRetryAfter as flood:
                 error, wait = flood, min(flood.retry_after, LONGEST_FLOOD_WAIT)
-            except (TelegramNetworkError, TelegramServerError, ClientDecodeError) as outage:
+            except NO_ANSWER as outage:
                 error, wait = outage, pause
             except AiogramError as refusal:
                 error, pause = refusal, None
@@ -215,15 +218,39 @@ def _menu(commands):
     return [BotCommand(command=name, description=text) for name, text in commands]
 
 
+def _watch(link):
+    """Tell the link how each long poll ends. The bot polls all the time, so that is enough."""
+    async def request(send, bot, method):
+        if not isinstance(method, GetUpdates):
+            return await send(bot, method)
+        try:
+            result = await send(bot, method)
+        except NO_ANSWER as error:
+            link.lost(error)
+            raise
+        except AiogramError:
+            link.reached()
+            raise
+        link.reached()
+        return result
+    return request
+
+
 async def run(config, session=None, journal=None):
     bot = Bot(config.bot_token, session=session)
+    polling = logging.getLogger("aiogram.dispatcher")
+    link = None
     try:
         me = await bot.get_me()
         store = Store(config.db_path)
+        link = Link(store)
+        link.started()
+        bot.session.middleware(_watch(link))
+        polling.addFilter(link)
         referee = Referee(config.providers, concurrency=config.llm_concurrency,
                           usage=store.bump_usage, journal=journal)
         app = App(store, referee, Outbox(bot), me.username, config.owner_id,
-                  config.news_channel_id, journal=journal)
+                  config.news_channel_id, journal=journal, link=link)
         await bot.set_my_commands(_menu(texts.PRIVATE_MENU),
                                   scope=BotCommandScopeAllPrivateChats())
         await bot.set_my_commands(_menu(texts.GROUP_MENU), scope=BotCommandScopeAllGroupChats())
@@ -238,4 +265,6 @@ async def run(config, session=None, journal=None):
             with suppress(asyncio.CancelledError):
                 await clock
     finally:
+        if link:
+            polling.removeFilter(link)
         await bot.session.close()

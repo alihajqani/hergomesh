@@ -50,14 +50,16 @@ LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 class App(Screens):
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
-                 rng=None, clock=time.time, pause=asyncio.sleep, journal=None):
+                 rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
+                 link=None):
         self.store = store
         self.referee = referee
         self.journal = journal  # None: nothing is recorded or reported
         self._direct = out  # for the owner's reports, which the journal must not hold
         self.out = self._journaled(out) if journal else out
         self._labels = {}  # (chat, message) -> {button data: its words}
-        self._alarmed_at = float("-inf")
+        self.link = link  # None: nobody watches the connection
+        self._alarmed_at = self._told_at = float("-inf")
         self.bot_username = bot_username
         self.owner_id = owner_id
         self.news_channel_id = news_channel_id
@@ -156,15 +158,32 @@ class App(Screens):
                 del self._labels[next(iter(self._labels))]
 
     async def _alarm(self, now):
-        """Errors reach the owner at once, but not more often than every few minutes."""
+        """Errors reach the owner at once, but not more often than every few minutes.
+        They stay in the list until they are delivered."""
         if not (self.journal and self.owner_id and self.journal.alarms):
             return
-        if now - self._alarmed_at < ALARM_GAP:
+        if now - self._alarmed_at < ALARM_GAP or self._offline():
             return
         alarms = list(self.journal.alarms)
-        self.journal.alarms.clear()
-        self._alarmed_at = now
-        await self._direct(Send(self.owner_id, texts.alarm(alarms[0], len(alarms) - 1)))
+        self._alarmed_at = now  # before the message, so the next tick does not repeat it
+        if await self._direct(Send(self.owner_id, texts.alarm(alarms[0], len(alarms) - 1))) is not None:
+            del self.journal.alarms[:len(alarms)]  # new ones may have come in the meantime
+
+    def _offline(self):
+        return self.link is not None and self.link.down
+
+    async def _tell_outages(self, now):
+        """After an outage the owner hears how long it was."""
+        if not (self.link and self.owner_id) or self._offline() or now - self._told_at < ALARM_GAP:
+            return
+        outages = self.link.outages()
+        if not outages:
+            return
+        self._told_at = now  # before the message, so the next tick does not repeat it
+        spans = [(digest.clock(start, dates=True), digest.clock(end, dates=True), round((end - start) / 60))
+                 for start, end in outages]
+        if await self._direct(Send(self.owner_id, texts.outages(spans))) is not None:
+            self.link.told(outages)
 
     async def _hourly(self, now):
         if not (self.journal and self.owner_id):
@@ -928,6 +947,7 @@ class App(Screens):
         """
         now = self.clock()
         await self._alarm(now)
+        await self._tell_outages(now)
         due = self.store.all(
             "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY id", now)
         await asyncio.gather(self._end_chases(now), *(self._close(event["id"], now) for event in due))

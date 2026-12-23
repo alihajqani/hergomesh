@@ -208,6 +208,22 @@ def alarm(first, more):
         text += f"\n\nو {fa(more)} خطای دیگه."
     return text + "\n\nتو گزارش ساعتی به زبون ساده توضیحش می‌دم."
 
+
+def _length(minutes):
+    hours, rest = divmod(minutes, 60)
+    parts = [f"{fa(hours)} ساعت"] if hours else []
+    if rest or not hours:
+        parts.append(f"{fa(rest)} دقیقه")
+    return " و ".join(parts)
+
+
+def outages(spans):
+    """When the bot could not talk to Telegram: (start, end, minutes) of each time."""
+    lines = [f"• از {start} تا {end} (حدود {_length(minutes)})" for start, end, minutes in spans]
+    return ("🔌 تو این مدت به تلگرام وصل نبودم:\n" + "\n".join(lines) +
+            "\n\nیا خاموش بودم یا اینترنت قطع بود. بازیکن‌ها تو این مدت جوابی نگرفتن.")
+
+
 HEIST_CANCELLED = "سرقت لغو شد؛ تیم کامل نشد. انرژی‌ها برگشت."
 FELL_ONE = "{} افتاد زندان."
 FELL_MANY = "{} افتادن زندان."
