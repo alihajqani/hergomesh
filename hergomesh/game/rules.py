@@ -13,6 +13,9 @@ PROTECT_SECONDS = 86400
 
 # difficulty: (success chance in percent, reward in coins)
 ODDS = {1: (85, 50), 2: (65, 120), 3: (45, 250), 4: (25, 500), 5: (10, 1200)}
+# What the city pays for a quick job. Less than a prepared operation gives for the same energy;
+# the rewards above are the most that a plan takes from another player.
+CITY_PAY = {1: 50, 2: 120, 3: 150, 4: 500, 5: 700}
 
 FIRST_WIN_MAX = 250  # coins, when a first plan wins only because it is the first
 SIDES = 6  # every roll is two Telegram dice

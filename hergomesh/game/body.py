@@ -75,9 +75,10 @@ def spend_coins(store, player_id, cost):
     store.run("UPDATE players SET coins=coins-? WHERE id=?", cost, player_id)
 
 
-def _learn(store, player_id, thing_id, now):
+def _learn(store, player_id, thing_id, now, jailed=False):
     """The skill of a player who may learn it now."""
-    check_free(store.player(player_id), now)
+    if not jailed:
+        check_free(store.player(player_id), now)
     thing = world.thing(store, thing_id)
     if not thing or thing["type"] != "skill":
         raise Refused("unknown_thing")
@@ -88,15 +89,16 @@ def _learn(store, player_id, thing_id, now):
     return row
 
 
-def train(store, player_id, thing_id, now) -> Training:
-    row = _learn(store, player_id, thing_id, now)
+def train(store, player_id, thing_id, now, jailed=False) -> Training:
+    """One training. In a cell (`jailed`) it costs no energy."""
+    row = _learn(store, player_id, thing_id, now, jailed)
     if now - row["trained_at"] < TRAIN_EVERY:
         raise Refused("trained")
     progress = (row["progress"] if now - row["trained_at"] <= FORGET_AFTER else 0) + 1
     raised = progress >= TRAININGS
     result = Training(row["level"] + raised, 0 if raised else progress, raised)
     with store.tx():
-        spend_energy(store, player_id, 1, now)
+        spend_energy(store, player_id, 0 if jailed else 1, now)
         store.run("UPDATE skills SET level=?, progress=?, trained_at=? WHERE player_id=? AND thing_id=?",
                   result.level, result.progress, now, player_id, thing_id)
     return result

@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from hergomesh.config import read_env_file
+from hergomesh.stats import PLAYED
 
 DAY = 86400
 STATIC = Path(__file__).with_name("admin_static")
@@ -63,7 +64,8 @@ def collect_metrics(db_path="hergomesh.db", now=None):
         metrics["players_total"] = scalar("SELECT COUNT(*) FROM players WHERE banned=0")
         metrics["active_today"] = scalar("SELECT COUNT(DISTINCT player_id) FROM seen WHERE day=?", (today,))
         metrics["actions_24h"] = scalar("SELECT COUNT(*) FROM actions WHERE created_at>=?", (now - DAY,))
-        metrics["jobs_24h"] = scalar("SELECT COUNT(*) FROM jobs WHERE created_at>=?", (now - DAY,))
+        metrics["jobs_24h"] = scalar(
+            f"SELECT COUNT(*) FROM jobs WHERE created_at>=? AND {PLAYED}", (now - DAY,))
         metrics["active_neighborhoods"] = scalar(
             "SELECT COUNT(*) FROM neighborhoods WHERE chat_id IS NOT NULL AND active_at>=?",
             (now - 7 * DAY,))

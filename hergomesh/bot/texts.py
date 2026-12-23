@@ -4,10 +4,10 @@ import math
 
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
 from hergomesh.game.freetext import PLAN_LIMIT
-from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS
+from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.world import COSTS, TIERS
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
-                                  LEGEND as TWENTY, ODDS, PLAN_COST, fa, chain_bonus, needed, normalize, odds)
+                                  CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, fa, chain_bonus, needed, normalize, odds)
 
 NUMBERED_NICKNAME = "بازیکن {}"
 ROLE_NAMES = {"driver": "راننده", "hacker": "هکر", "lookout": "کشیک"}
@@ -17,7 +17,9 @@ HEIST_TARGETS = ("خزانه‌ی بانک شهر", "طلافروشی راسته
 
 REFUSED = {
     "banned": "دسترسیت به شهر بسته شده.",
-    "jail": "🚔 تو زندانی! صبر کن، یا به یکی بگو از «👥 آدم‌های شهر» درت بیاره.",
+    "jail": ("🚔 تو زندانی! صبر کن، یا به یکی بگو از «👥 آدم‌های شهر» درت بیاره. "
+             "فرار و هم‌سلولی هم تو «🪪 وضعیتم» هست."),
+    "cell_used": "این بار از هم‌سلولی و ورزش استفاده‌ت رو کردی. بقیه‌ش صبره.",
     "hospital": "تو بیمارستانی. یه کم استراحت کن.",
     "no_energy": "انرژیت تموم شده. هر ۳۰ دقیقه یکی برمی‌گرده.",
     "busy": "داور هنوز داره نقشه‌ی قبلیت رو بررسی می‌کنه.",
@@ -273,8 +275,7 @@ def jobs(offers, energy):
     """`offers` are pairs of a difficulty and the text of a job."""
     lines = [f"چی‌کار کنیم؟ هر کار {fa(PLAN_COST)} انرژی می‌خواد، تو {fa(energy)} تا داری."]
     for difficulty, job in offers:
-        chance, reward = ODDS[difficulty]
-        need = needed(chance)
+        need, reward = needed(ODDS[difficulty][0]), CITY_PAY[difficulty]
         lines.append(f"\n{LEVELS[difficulty]}: {job}\n"
                      f"💰 {fa(reward)} سکه، اگه جمع دو تاس {fa(need)} یا بیشتر بشه ({fa(odds(need))}٪)")
     return "\n".join(lines)
@@ -516,6 +517,8 @@ BUTTON_GRAB = f"🥷 کش برو (شانس {fa(odds(needed(GRAB_CHANCE)))}٪)"
 BUTTON_WENT = "⚡ بی‌نوشتن برو"
 BUTTON_RUN = "🏃 فقط بدو!"
 BUTTON_EARLY = "🎬 همینو اجرا کن"
+BUTTON_CELL_TALK = "🤫 گپ با هم‌سلولی"
+BUTTON_CELL_TRAIN = "💪 شنا رفتن تو سلول"
 
 HIDDEN_LEFT = "👀 حس می‌کنی یه مانع دیگه هم هست که هنوز ندیدیش. شناسایی کن."
 TICK_MEANS = "✅ یعنی راهش رو داری؛ موقع اجرا باید تو نقشه‌ت ازش اسم ببری."
@@ -555,7 +558,7 @@ def scene_button(card):
 
 def scenes(offers):
     """Scenes of the city: pairs of an id and a card."""
-    lines = ["🏙 کارهای درست‌وحسابی شهر (آمادگی می‌خواد، پولش هم بیشتره):"]
+    lines = ["🏙 کارهای درست‌وحسابی شهر (دیدنشون مجانیه؛ آمادگی می‌خوان و پولشون بیشتره):"]
     for _, card in offers:
         lines.append(f"\n{scene_button(card)}: {card['line']}\n💰 {fa(TIERS[card['tier']][2])} سکه")
     return "\n".join(lines)
@@ -579,7 +582,7 @@ def card(job, claims, have, names, coins, energy):
         obstacle = scene["obstacles"][index]
         name = obstacle["name"]
         if index in claims:
-            lines.append(f"✅ {name}\n     ↳ {have[claims[index]]['name']}")
+            lines.append(f"✅ {name}\n     ↳ {called(have[claims[index]])}")
         else:
             lines.append(f"▫️ {name}")
             if all(s["type"] == "skill" for s in obstacle["solutions"]):
@@ -591,7 +594,7 @@ def card(job, claims, have, names, coins, energy):
         lines.append(HIDDEN_LEFT)
     if claims:
         lines += ["", TICK_MEANS]
-    spare = [thing["name"] for ref, thing in have.items()
+    spare = [called(thing) for ref, thing in have.items()
              if thing["type"] in ("tool", "helper") and ref not in claims.values()]
     if spare:
         lines += ["", f"🎒 همراهته: {'، '.join(spare)}. اگه به درد مانعی می‌خوره، موقع اجرا تو نقشه‌ت بنویس."]
@@ -623,9 +626,11 @@ scouted = finding
 
 
 def bought(thing):
+    """What was paid, under the story that the model told about it."""
     cost = fa(COSTS[thing["cost"]])
-    return (f"🤝 {thing['name']} با {cost} سکه پایه شد." if thing["type"] == "helper" else
+    fact = (f"🤝 {thing['name']} با {cost} سکه پایه شد." if thing["type"] == "helper" else
             f"🛒 {thing['name']} رو خریدی. {cost} سکه رفت.")
+    return f"{thing['line']}\n{fact}" if thing["line"] else fact
 
 
 def grabbed(thing, step):
@@ -650,7 +655,6 @@ def reply_note(reply):
         return NEW_SCENE if reply.new else ""
     fact = (finding(reply.step) if reply.move == "scout" else
             grabbed(reply.thing, reply.step) if reply.move == "get" else
-            bought(reply.thing) if reply.move == "buy" else
             trained(reply.thing["name"], reply.training))
     return f"{reply.text}\n{fact}".strip()
 
@@ -687,13 +691,17 @@ def item_button(thing, owned, hinted):
 
 def item(thing, coins):
     """A thing on offer, with what it costs and what the player has."""
-    price = f"💰 قیمتش {fa(COSTS[thing['cost']])} سکه‌ست و تو {fa(coins)} سکه داری."
+    cost = COSTS[thing["cost"]]
+    price = f"💰 قیمتش {fa(cost)} سکه‌ست و تو {fa(coins)} سکه داری."
+    if coins < cost:
+        price += f" {fa(cost - coins)} سکه کم داری."
     if thing["type"] == "helper":
         return f"🤝 {thing['name']}\nفقط برای همین کار باهاته.\n\n{price}"
     uses = "سه تا کار دووم میاره." if thing["strong"] else "یه بار مصرفه."
     ride = " موقع فرار هم به درد می‌خوره." if thing["vehicle"] else ""
     return (f"📦 {thing['name']}\n{uses}{ride} اگه کار خراب بشه، از دستت می‌ره.\n\n{price}\n"
-            "می‌تونی بخریش، یا شانست رو امتحان کنی و مفتی جورش کنی (اگه نشه، یه انرژی رفته).")
+            f"می‌تونی {'بخریش، یا ' if coins >= cost else ''}شانست رو امتحان کنی و مفتی جورش کنی "
+            "(اگه نشه، یه انرژی رفته).")
 
 
 def buy_button(thing):
@@ -722,6 +730,22 @@ def _dice(result):
     return line
 
 
+def _lead(lead):
+    if lead.what == "obstacle":
+        return f"حواست به این هم باشه: {lead.text}"
+    if lead.what == "secret":
+        return f"درباره‌ی «{lead.obstacle}»: {lead.text}"
+    return f"می‌گن با «{lead.text}» می‌شه از پس این براومد: {lead.obstacle}"
+
+
+def cell_talk(lead):
+    return f"🤫 هم‌سلولیت دور و برش رو پایید و یواش گفت:\n{_lead(lead)}"
+
+
+def cell_train(result):
+    return f"💪 تا نگهبان برگرده، کف سلول شنا رفتی.\n{trained('زور', result)}"
+
+
 def operation_result(result):
     # the obstacles are in the message above the dice
     sign = "😬 " if result.near else "✅ " if result.success else "❌ "
@@ -739,6 +763,8 @@ def operation_result(result):
         if result.penalty:
             lines.append(JAILED)
         lines.append("چیزایی که فهمیدی یادته و کارت هنوز بازه. وسیله‌هایی که بردی از دستت رفت.")
+        if result.door:
+            lines.append(f"\n🚪 ولی یه چیز تازه دستت اومد. {_lead(result.door)}")
     if result.bonus:
         lines.append(WRITTEN_PAID)
     return "\n".join(lines)

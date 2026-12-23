@@ -10,7 +10,7 @@ from hergomesh.game import seeds
 from hergomesh.game.rules import clean_text
 
 # tier: (obstacles, how many of them are hidden, reward in coins)
-TIERS = {1: (2, 0, 100), 2: (2, 0, 240), 3: (3, 1, 500), 4: (5, 1, 1000), 5: (6, 2, 2400)}
+TIERS = {1: (2, 0, 180), 2: (2, 0, 320), 3: (3, 1, 600), 4: (5, 1, 1000), 5: (6, 2, 2400)}
 COSTS = {1: 50, 2: 100, 3: 200, 4: 400, 5: 800}
 TYPES = ("skill", "tool", "helper")
 KINDS = ("theft", "sabotage", "attack", "other")

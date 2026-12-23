@@ -39,10 +39,19 @@ class Job:
     found: list = field(default_factory=list)  # references of secrets
     hints: list = field(default_factory=list)  # solutions the player has heard of, "1.0"
     helpers: list = field(default_factory=list)  # ids of things
-    steps: int = 0
+    steps: int = 0  # what was done in it, the plan too; 0 means that the player only looked
     chase: dict | None = None
     early: str | None = None  # a whole plan that came as a step, waiting for its button
     plans: int = 0  # how many such plans came, so that an old button is known
+    offers: dict = field(default_factory=dict)  # thing id -> the player's name for it, and a story
+
+
+@dataclass
+class Lead:
+    """Something new about the job that did not come from a scout."""
+    what: str  # obstacle, secret or hint
+    text: str  # the obstacle, the secret, or the thing that helps
+    obstacle: str
 
 
 @dataclass
@@ -84,6 +93,7 @@ class Result:
     doubled: bool = False  # a double six for a plan that was at least half prepared
     near: bool = False  # a full plan that missed by one: the player carries the loot into a chase
     bonus: int = 0  # the part of the reward that a written plan added
+    door: Lead | None = None  # what a lost plan gave away, for the next try
 
 
 # ---- jobs in the database
@@ -95,7 +105,8 @@ def _job(row) -> Job:
 
 def _data(job) -> str:
     return json.dumps({name: getattr(job, name) for name in
-                       ("card", "seen", "found", "hints", "helpers", "steps", "chase", "early", "plans")},
+                       ("card", "seen", "found", "hints", "helpers", "steps", "chase", "early", "plans",
+                        "offers")},
                       ensure_ascii=False)
 
 
@@ -143,15 +154,14 @@ def may_start(store, player_id, scene_id, now):
 
 
 def start(store, player_id, scene_id, now) -> Job:
+    """Open the card of a scene. Looking is free: only steps cost energy."""
     may_start(store, player_id, scene_id, now)
     card = world.card(store, scene_id)
     seen = [i for i, obstacle in enumerate(card["obstacles"]) if not obstacle["hidden"]]
     job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen)
-    with store.tx():
-        body.spend_energy(store, player_id, STEP_COST, now)
-        job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
-                           " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
-                           _data(job), now).lastrowid
+    job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
+                       " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
+                       _data(job), now).lastrowid
     return job
 
 
@@ -183,16 +193,43 @@ def drop(store, player_id, now):
 
 # ---- what the player has
 
+def remember(store, job, thing_id, alias=None, line=None) -> str | None:
+    """Keep what the player calls a thing, and the story to tell when they buy it. What is not
+    given stays as it was; returns the name in use."""
+    offer = job.offers.setdefault(str(thing_id), {})
+    if alias:
+        offer["alias"] = alias
+    if line is not None:
+        offer["line"] = line
+    _save(store, job)
+    return offer.get("alias")
+
+
+def _alias(job, thing_id) -> dict:
+    alias = job.offers.get(str(thing_id), {}).get("alias")
+    return {"alias": alias} if alias else {}
+
+
+def named(job, thing) -> dict:
+    """A thing under the name that the player gave it in this job."""
+    return dict(thing) | {"name": called(dict(thing) | _alias(job, thing["id"]))}
+
+
+def called(thing) -> str:
+    return thing.get("alias") or thing["name"]
+
+
 def have(store, job) -> dict:
     """Everything that can solve something, by its reference."""
     things = {}
     for row in body.tools(store, job.player_id):
-        things[f"t{row['id']}"] = {"type": "tool", "name": row["name"]}
+        things[f"t{row['id']}"] = {"type": "tool", "name": row["name"], **_alias(job, row["id"])}
     for row in body.skills(store, job.player_id):
         if row["level"]:
             things[f"t{row['id']}"] = {"type": "skill", "name": row["name"], "level": row["level"]}
     for thing_id in job.helpers:
-        things[f"t{thing_id}"] = {"type": "helper", "name": world.thing(store, thing_id)["name"]}
+        things[f"t{thing_id}"] = {"type": "helper", "name": world.thing(store, thing_id)["name"],
+                                  **_alias(job, thing_id)}
     for ref in job.found:
         obstacle, solution = map(int, ref[1:].split("."))
         things[ref] = {"type": "secret",
@@ -245,6 +282,76 @@ def _jail(store, player_id, now):
     store.run("UPDATE players SET jail_until=? WHERE id=?", now + JAIL_SECONDS, player_id)
 
 
+def _secret(job, index):
+    """A secret of this obstacle that the player does not know: (what, place, text)."""
+    for ref, solution in _refs(job, index):
+        if solution["type"] == "secret" and ref not in job.found:
+            return "secret", ref, solution["text"]
+    return None
+
+
+def _hint(store, job, index, owned):
+    """A thing that would solve this obstacle and that the player has not heard of."""
+    for place, (ref, solution) in enumerate(_refs(job, index)):
+        hint = f"{index}.{place}"
+        if solution["type"] != "secret" and hint not in job.hints and ref not in owned:
+            return "hint", hint, (world.thing(store, solution["id"])["name"],
+                                  job.card["obstacles"][index]["name"])
+    return None
+
+
+def _learn(job, finding):
+    """Add a finding to what the player knows."""
+    what, place, _ = finding
+    {"obstacle": job.seen, "secret": job.found, "hint": job.hints}[what].append(place)
+    job.seen.sort()
+
+
+def _as_lead(job, finding) -> Lead:
+    what, place, text = finding
+    if what == "hint":
+        return Lead(what, *text)
+    index = place if what == "obstacle" else int(place[1:].split(".")[0])
+    return Lead(what, text, job.card["obstacles"][index]["name"])
+
+
+def _door(store, job, marks) -> Lead | None:
+    """What a lost plan gives away: about the first obstacle that broke it and still has something
+    to tell. When none has, a secret of a solved one, because the tools of this plan are gone."""
+    owned = have(store, job)
+    broken = [i for i, mark in enumerate(marks) if mark.state != "solved"]
+    solved = [i for i, mark in enumerate(marks) if mark.state == "solved"]
+    finding = None
+    for index in broken:
+        finding = _secret(job, index)
+        if not finding and not world.trained(job.card["obstacles"][index]):  # the card shows those
+            finding = _hint(store, job, index, owned)
+        if finding:
+            break
+    if not finding:
+        finding = next(filter(None, (_secret(job, index) for index in reversed(solved))), None)
+    if not finding:
+        return None
+    _learn(job, finding)
+    return _as_lead(job, finding)
+
+
+def overhear(store, player_id, now) -> Lead:
+    """What a scout would find next, without a scout; also for a player in jail."""
+    job = current(store, player_id, now)
+    if not job:
+        raise Refused("no_job")
+    if job.state == "chase":
+        raise Refused("in_chase")
+    finding = _to_find(store, job)
+    if not finding:
+        raise Refused("nothing_left")
+    _learn(job, finding)
+    job.ends_at = now + JOB_SECONDS
+    _save(store, job)
+    return _as_lead(job, finding)
+
+
 def _to_find(store, job, obstacle=None):
     """What a scout would find next: (what, its place in the job, the text)."""
     obstacles = job.card["obstacles"]
@@ -252,17 +359,11 @@ def _to_find(store, job, obstacle=None):
     for index in [] if obstacle in job.seen else range(len(obstacles)):
         if index not in job.seen:
             return "obstacle", index, obstacles[index]["name"]
-    for index in places:
-        for ref, solution in _refs(job, index):
-            if solution["type"] == "secret" and ref not in job.found:
-                return "secret", ref, solution["text"]
     owned = have(store, job)
-    for index in places:
-        for place, (ref, solution) in enumerate(_refs(job, index)):
-            hint = f"{index}.{place}"
-            if solution["type"] != "secret" and hint not in job.hints and ref not in owned:
-                return "hint", hint, (world.thing(store, solution["id"])["name"],
-                                      obstacles[index]["name"])
+    for finding in (*(_secret(job, index) for index in places),
+                    *(_hint(store, job, index, owned) for index in places)):
+        if finding:
+            return finding
     return _to_find(store, job) if obstacle in job.seen else None
 
 
@@ -281,9 +382,8 @@ def scout(store, player_id, now, rng, obstacle=None, dice=None) -> Step:
     with store.tx():
         step = _try(store, job, SCOUT_CHANCE, now, rng, dice)
         if step.ok:
-            step.what, place, step.text = finding
-            {"obstacle": job.seen, "secret": job.found, "hint": job.hints}[step.what].append(place)
-            job.seen.sort()
+            step.what, _, step.text = finding
+            _learn(job, finding)
         _save(store, job)
     return step
 
@@ -298,7 +398,8 @@ def _wanted(store, job, thing_id, types):
 
 
 def buy(store, player_id, thing_id, now):
-    """Buy a tool or hire a helper; returns the thing."""
+    """Buy a tool or hire a helper; returns the thing, under the player's name for it, with the
+    `line` that the model told about it, once."""
     job = _open(store, player_id, now)
     thing = _wanted(store, job, thing_id, ("tool", "helper"))
     with store.tx():
@@ -310,8 +411,10 @@ def buy(store, player_id, thing_id, now):
         else:
             job.helpers.append(thing_id)
         job.steps += 1
+        offer = job.offers.get(str(thing_id), {})
+        bought = named(job, thing) | {"line": offer.pop("line", "")}
         _save(store, job)
-    return thing
+    return bought
 
 
 def grab_odds(store, player_id, thing_id, now) -> Odds:
@@ -336,19 +439,24 @@ def grab(store, player_id, thing_id, now, rng, dice=None) -> Step:
 
 
 def shelf(store, job) -> list:
-    """Tools and helpers for the known obstacles, between some that are of no use here."""
+    """Tools and helpers for the known obstacles, between some that are of no use here. The same
+    scene always shows a player the same ones: opening it again is free, and what changed each
+    time would be the useless ones."""
+    def place(thing_id):
+        return random.Random(f"{job.player_id}:{job.scene_id}:{thing_id}").random()
+
     useful, all_used = set(), set()
     for index, obstacle in enumerate(job.card["obstacles"]):
         ids = {s["id"] for s in obstacle["solutions"] if s["type"] in ("tool", "helper")}
         all_used |= ids
         if index in job.seen:
             useful |= ids
-    shuffled = random.Random(job.id)  # the same list every time the shop is opened
     others = [row["id"] for row in store.all(
         "SELECT id FROM things WHERE type IN ('tool', 'helper') ORDER BY id") if row["id"] not in all_used]
-    decoys = shuffled.sample(others, min(DECOYS, len(others)))
-    order = sorted(useful | set(decoys), key=lambda i: random.Random(job.id * 10_007 + i).random())
-    return [world.thing(store, thing_id) for thing_id in order]
+    decoys = sorted(others, key=place)[:DECOYS]
+    # another order than the one that picked the decoys, or they would all stand in front
+    return [world.thing(store, thing_id) for thing_id in sorted(
+        useful | set(decoys), key=lambda i: random.Random(f"{place(i)}").random())]
 
 
 # ---- the big moment
@@ -366,10 +474,10 @@ def _marks(store, job, claims, idea) -> tuple:
 
     def settle(index, ref, level):
         if _strong_enough(things[ref], level):
-            marks[index] = Mark(names[index], "solved", things[ref]["name"])
+            marks[index] = Mark(names[index], "solved", called(things[ref]))
             used.add(ref)
         else:
-            marks[index] = Mark(names[index], "weak", things[ref]["name"])
+            marks[index] = Mark(names[index], "weak", called(things[ref]))
 
     claims = {i: ref for i, ref in claims.items() if ref in things and 0 <= i < len(names)}
     loose = []
@@ -425,6 +533,7 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
     obstacles = job.card["obstacles"]
     marks, used, halves, odds = _weigh(store, job, claims, idea)
     job.early = None  # its button was for this moment
+    job.steps += 1
     with store.tx():
         body.spend_energy(store, player_id, GO_COST, now)
         rolled = dice or roll(rng)
@@ -440,9 +549,12 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
         if not result.success:
             result.story = endings[1]
             job.helpers = [h for h in job.helpers if h not in things]
+            for thing_id in things:  # the next locksmith is somebody else
+                job.offers.pop(str(thing_id), None)
             if rolled == DISASTER or rng.randrange(100) < JAIL_CHANCE:
                 result.penalty = "jail"
                 _jail(store, player_id, now)
+            result.door = _door(store, job, marks)
             _save(store, job)
             _record(store, job, result, now)
             return result

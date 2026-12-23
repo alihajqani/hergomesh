@@ -13,6 +13,7 @@ from hergomesh.referee import REFUSED, VOICE, read_json, ready_made
 
 MOVES = {"scout": (), "get": ("tool",), "buy": ("tool", "helper"), "train": ("skill",), "none": ()}
 REPLY_LIMIT = 300  # characters
+ALIAS_LIMIT = 30
 
 _RULES = """تو «داور» یه بازی متنی فارسی هستی که تو یه شهر خیالی پر از هرج‌ومرج می‌گذره؛ منصف، واقع‌بین و شوخ.
 واقع‌بین یعنی مثل یه فیلم سرقت خوب: کار بی‌آمادگی شکست می‌خوره و نقشه‌ی دقیق جواب می‌ده. نه سخت‌گیر باش، نه دست‌ودل‌باز.
@@ -56,13 +57,15 @@ STEP_PROMPT = _RULES + """
 plan وقتی true ـه که متن خودِ انجام کار رو تعریف می‌کنه، یعنی رفتن سر وقت هدف و زدن و بردنش (نه آماده شدن براش). اون‌وقت move رو none بذار و reply رو خالی. نقشه‌ی کوتاه و بی‌فکر هم نقشه‌ست: «می‌رم تو و پول‌ها رو برمی‌دارم» plan ـه. «چند روز جلوی بانک می‌شینم» یا «یه نردبون می‌خرم» plan نیست.
   تو reply حداکثر دو جمله‌ی کوتاه، کامل و شوخ بنویس و یه قدم مشخص پیشنهاد بده؛ به سؤال مستقیم جواب بده و درباره‌ی قانون «سؤال و قدم» حرف نزن. وسیله یا آدمی که پیشنهاد می‌دی فقط از market باشه، چون بقیه‌ی things برای این کار فروخته نمی‌شن. اگه تو reply از اجرای کار حرف زدی، اسم دکمه‌ش «🎬 اجرای نقشه» ـه.
 برای buy و get و train چیز موردنظر رو تو thing بذار: {"type": "tool یا helper یا skill", "name": "...", "cost": 1 تا 5, "strong": true/false, "vehicle": true/false}. اگه همون چیز یا یه چیز خیلی نزدیکش تو things هست، دقیقاً همون اسم رو بنویس. چیزی که فقط شبیهشه رو جاش نذار: چایی و خاک اسپری رنگ نیست، قاشق اره نیست. اسم یه چیز ساده باشه، نه جمله («موتور»، نه «موتور پسرعموم»).
+اگه بازیکن برای اون آدم یا وسیله اسم خودش رو گذاشته («ممد تیزدست»، «وانت پسرخاله‌م»)، همون رو حرف‌به‌حرف از متنش تو alias بذار و تو همه‌ی متن‌ها هم با همون اسم صداش کن؛ وگرنه alias رو null بذار.
+برای buy تو reply یه جمله‌ی بامزه درباره‌ی همون آدم یا وسیله بگو؛ از قیمت حرف نزن، بازی خودش می‌گه.
 اگه چند قدم رو با هم نوشته، فقط اولی رو بگیر.
 """ + _ENDINGS + """
 success_text فقط خود کار رو تعریف کنه، با یه جزئیات بامزه از متن بازیکن. تو نمی‌دونی چی پیدا می‌شه؛ بازی بلافاصله بعد از متن تو خودش می‌گه. پس برای scout هیچ ساعت، عادت، ضعف، آدم یا جایی رو به‌عنوان کشف نگو و متن رو درست قبل از کشف تموم کن.
 بد (برای scout): «دید نگهبان ساعت دو می‌ره چایی بخوره.» خوب: «دو تا استکان چای قندپهلو خورد و اون‌قدر گپ زد که بالاخره یه چیزی از دهن آبدارچی پرید.»
 برای get فقط جور شدن خود وسیله رو تعریف کن؛ نگو باهاش مانعی حل شد یا چیزی برده شد، چون کار اصلی هنوز مونده.
 fail_text بگه چرا این بار نشد (لو رفت، طرف شک کرد، یارو نیومد).
-شکل جواب: {"allowed": true, "move": "scout", "plan": false, "obstacle": 2, "thing": null, "reply": "", "success_text": "...", "fail_text": "..."}"""
+شکل جواب: {"allowed": true, "move": "scout", "plan": false, "obstacle": 2, "thing": null, "alias": null, "reply": "", "success_text": "...", "fail_text": "..."}"""
 
 FINAL_PROMPT = _RULES + """
 
@@ -160,8 +163,20 @@ def _number(value, allowed):
     return value - 1 if type(value) is int and value - 1 in allowed else None
 
 
-def parse_step(seen):
-    """A parser for the answer to a step; `seen` are the obstacles that the player knows."""
+def _alias(value, text) -> str | None:
+    """The player's own name for a thing: only words that they really wrote."""
+    name = clean_text(value) if isinstance(value, str) else ""
+    if not 2 <= len(world.key(name)) or len(name) > ALIAS_LIMIT or world.key(name) not in world.key(text):
+        return None
+    try:
+        return world.check_thing("helper", name)[1]
+    except world.Forbidden:
+        return None
+
+
+def parse_step(seen, text=""):
+    """A parser for the answer to a step; `seen` are the obstacles that the player knows and
+    `text` is what they wrote."""
     def parse(content):
         data = read_json(content)
         if not data["allowed"]:
@@ -181,6 +196,7 @@ def parse_step(seen):
         else:
             thing = None
         return {"allowed": True, "move": move, "thing": thing, "reply": _reply(data),
+                "alias": _alias(data.get("alias"), text) if move in ("buy", "get") else None,
                 "plan": move == "none" and data.get("plan") is True,
                 "obstacle": _number(data.get("obstacle"), seen),
                 "success_text": _ending(data, "success_text"), "fail_text": _ending(data, "fail_text")}

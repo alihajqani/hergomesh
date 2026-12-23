@@ -4,6 +4,7 @@ The model reads the text, and then the same rules apply as for a button. Energy 
 together with the result, so a crash, a restart or a missing model costs the player nothing.
 """
 
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -15,9 +16,10 @@ from hergomesh.game.rules import clean_text
 DAY = 86400
 PLAN_LIMIT = 500  # characters
 NEW_SCENES = 3  # for one player in a day
-FREE_CHATS = 5
+FREE_TEXTS = 5  # goals and small talk in a day; later ones cost energy, as each one uses the model
 TEXT_SECONDS = 60  # the free service takes from 10 to 50 seconds for the same text
 GOAL_SECONDS = 70  # a whole new scene is a long answer
+_PRICE = re.compile("سکه|قیمت|ارزون|گرون|مفت|مجانی")  # the game sets prices, not the model
 
 
 @dataclass
@@ -64,15 +66,27 @@ def _rejected(store, player_id, cost, now) -> Reply:
     return Reply("rejected")
 
 
-def _chat(store, player_id, text, now) -> Reply:
-    """Small talk is free a few times a day, because every answer uses the model."""
+def _texts_today(store, player_id, now) -> int:
+    row = store.one("SELECT count FROM chats WHERE player_id=? AND day=?", player_id, int(now // DAY))
+    return row["count"] if row else 0
+
+
+def _count_text(store, player_id, now) -> bool:
+    """Count a text that the model answered, whatever the answer was. After the free ones of the
+    day it costs energy; returns whether it did."""
     day = int(now // DAY)
     store.run("INSERT INTO chats(player_id, day, count) VALUES(?,?,1) ON CONFLICT(player_id)"
               " DO UPDATE SET count=CASE WHEN day=excluded.day THEN count+1 ELSE 1 END, day=excluded.day",
               player_id, day)
-    if store.one("SELECT count FROM chats WHERE player_id=?", player_id)["count"] > FREE_CHATS:
-        store.energy(player_id, now)
-        store.run("UPDATE players SET energy=MAX(0, energy-1) WHERE id=?", player_id)
+    if _texts_today(store, player_id, now) <= FREE_TEXTS:
+        return False
+    store.energy(player_id, now)
+    store.run("UPDATE players SET energy=MAX(0, energy-1) WHERE id=?", player_id)
+    return True
+
+
+def _chat(store, player_id, text, now) -> Reply:
+    _count_text(store, player_id, now)
     return Reply("chat", text)
 
 
@@ -83,7 +97,8 @@ async def goal(store, referee, player_id, text, clock, rng) -> Reply:
     check_free(player, now)
     if operations.current(store, player_id, now):
         raise Refused("job_open")
-    _need_energy(store, player_id, operations.STEP_COST, now)
+    free = _texts_today(store, player_id, now) < FREE_TEXTS
+    _need_energy(store, player_id, 0 if free else operations.STEP_COST, now)
     scenes = world.matching(store, text)
     facts = {
         "player": player["nickname"], "goal": text,
@@ -97,11 +112,12 @@ async def goal(store, referee, player_id, text, clock, rng) -> Reply:
     now = clock()
     if not answer:
         return Reply("no_model")
+    paid = _count_text(store, player_id, now)  # before anything below can refuse the goal
     data = answer[0]
     if not data["allowed"]:
-        return _rejected(store, player_id, operations.STEP_COST, now)
+        return _rejected(store, player_id, 0 if paid else operations.STEP_COST, now)
     if "reply" in data:
-        return _chat(store, player_id, data["reply"], now)
+        return Reply("chat", data["reply"])
     if "card" in data:  # the model may have missed that this scene exists
         same = store.one("SELECT id FROM scenes WHERE key=? AND hidden=0", world.key(data["card"]["title"]))
         if same:
@@ -116,15 +132,35 @@ async def goal(store, referee, player_id, text, clock, rng) -> Reply:
         return Reply("started", job=operations.start(store, player_id, scene_id, now), new=True)
 
 
-def _offer(store, job, wanted) -> Reply:
+def _renamed(text, name, alias) -> str:
+    """The model's text, with the player's name for the thing. That name may hold the thing's own
+    («وانت پسرخاله‌م»), so the places where it stands already are left alone."""
+    if not alias:
+        return text
+    whole_word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
+    return alias.join(whole_word.sub(lambda _: alias, part) for part in text.split(alias))
+
+
+def _priceless(text) -> str:
+    """The model's text, unless it speaks of a price."""
+    return "" if _PRICE.search(text) else text
+
+
+def _offer(store, job, data) -> Reply:
     """A thing to buy by text is only shown with its price; the player buys it with a button."""
+    wanted, alias = data["thing"], data["alias"]
     known = world.find_thing(store, wanted["type"], wanted["name"])
     if known and f"t{known['id']}" in operations.have(store, job):
         raise Refused("have_it")
-    if store.player(job.player_id)["coins"] < world.COSTS[known["cost"] if known else wanted["cost"]]:
-        raise Refused("no_coins")  # and a new thing that no one can buy stays out of the city
-    thing_id = known["id"] if known else world.add_thing(store, *wanted.values())
-    return Reply("offer", move="buy", thing=world.thing(store, thing_id))
+    if not known and store.player(job.player_id)["coins"] < world.COSTS[wanted["cost"]]:
+        raise Refused("no_coins")  # a new thing that no one can buy stays out of the city
+    with store.tx():
+        thing = known or world.thing(store, world.add_thing(store, *wanted.values()))
+        alias = operations.remember(store, job, thing["id"], alias)
+        operations.remember(store, job, thing["id"],
+                            line=_renamed(_priceless(data["success_text"]), thing["name"], alias))
+    return Reply("offer", _renamed(_priceless(data["reply"]), thing["name"], alias), move="buy",
+                 thing=operations.named(job, thing))
 
 
 def _working(store, player_id, now):
@@ -160,10 +196,12 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
         "player": store.player(player_id)["nickname"], "step": text[:PLAN_LIMIT],
         "scene": {"title": job.card["title"], "line": job.card["line"]},
         "obstacles": [{"n": i + 1, "name": job.card["obstacles"][i]["name"]} for i in job.seen],
-        "have": [thing["name"] for thing in _has(store, job)], "things": world.names(store, text),
+        "have": [f"{thing['alias']} ({thing['name']})" if "alias" in thing else thing["name"]
+                 for thing in _has(store, job)],
+        "things": world.names(store, text),
         "market": [thing["name"] for thing in operations.shelf(store, job)]}
     with busy(store, player_id):
-        answer = await referee.ask(judge.STEP_PROMPT, facts, judge.parse_step(job.seen), timeout=TEXT_SECONDS,
+        answer = await referee.ask(judge.STEP_PROMPT, facts, judge.parse_step(job.seen, text), timeout=TEXT_SECONDS,
                                    task="خوندن قدم")
     now = clock()
     if not answer:
@@ -180,7 +218,10 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
     if data["move"] == "none":
         return _chat(store, player_id, data["reply"], now)
     if data["move"] == "buy":
-        return _offer(store, job, data["thing"])
+        mine = _working(store, player_id, now)  # a button may have changed the job meanwhile
+        if mine.id != job.id:
+            raise Refused("old_plan")
+        return _offer(store, mine, data)
     reply = Reply("stepped", data["success_text"], move=data["move"])
     dice = None
     if reply.move == "scout":
@@ -194,6 +235,13 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
         if data["thing"]:
             thing_id = world.add_thing(store, *data["thing"].values())
             reply.thing = world.thing(store, thing_id)
+            if data["alias"]:
+                mine = _working(store, player_id, now)
+                operations.remember(store, mine, thing_id, data["alias"])
+                name, reply.thing = reply.thing["name"], operations.named(mine, reply.thing)
+                for ending in ("success_text", "fail_text"):
+                    data[ending] = _renamed(data[ending], name, data["alias"])
+                reply.text = data["success_text"]
         if reply.move == "scout":
             reply.step = operations.scout(store, player_id, now, rng, data["obstacle"], dice)
         elif reply.move == "get":

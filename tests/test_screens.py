@@ -222,7 +222,7 @@ def test_going_twice_at_once_rolls_once():
         return await asyncio.gather(one(), one())
     answers = asyncio.run(twice())
     assert answers.count(words.REFUSED["busy"]) == 1
-    assert me(town)["energy"] == 7 and town.store.busy == set()
+    assert me(town)["energy"] == 8 and town.store.busy == set()
 
 
 def test_a_lost_operation_leads_back_to_the_card():
@@ -314,7 +314,7 @@ def test_without_a_model_the_buttons_are_shown():
     assert any(d.startswith("scene:") for d in last_buttons(town)) and me(town)["energy"] == 10
     town = town_with()
     town.dm(ME, "نگهبان رو می‌پام")
-    assert "scout" in last_buttons(town) and me(town)["energy"] == 9
+    assert "scout" in last_buttons(town) and me(town)["energy"] == 10
 
 
 def test_small_talk_gets_an_answer():
@@ -481,7 +481,7 @@ def test_going_back_to_the_card_cancels_the_final_plan():
     tap(town, "card")
     answer(town, {"move": "scout", **ENDS})
     town.dm(ME, "نگهبان رو می‌پام")
-    assert "step" in town.referee.asked[-1][1] and me(town)["energy"] == 8
+    assert "step" in town.referee.asked[-1][1] and me(town)["energy"] == 9
 
 
 @pytest.mark.parametrize("prepare", [lambda town: tap(town, "go"), lambda town: (equip(town, 3), tap(town, "went"))])
@@ -587,13 +587,13 @@ def sent_early(text=PLAN):
 def test_an_early_plan_gets_one_button_that_runs_the_same_text():
     town = sent_early()
     offer = town.sent[-1]
-    assert offer.text == words.EARLY_PLAN and me(town)["energy"] == 9
+    assert offer.text == words.EARLY_PLAN and me(town)["energy"] == 10
     button = f"early:{job(town).id}:1"
     assert town.buttons(offer) == [button]
     answer(town, {"uses": [], "ideas": [], **ENDS})
     town.app.rng = Dice(5, 5)
     tap(town, button)
-    assert town.referee.asked[-1][1]["plan"] == PLAN and me(town)["energy"] == 7
+    assert town.referee.asked[-1][1]["plan"] == PLAN and me(town)["energy"] == 8
     assert words.WRITTEN_PAID in town.sent[-1].text
     assert tap(town, button) == words.REFUSED["old_plan"]
 
@@ -604,7 +604,7 @@ def test_the_early_plan_button_works_after_a_restart():
     again = Town(store=town.store, start=town.now)
     answer(again, {"uses": [], "ideas": [], **ENDS})
     again.tap(ME, button, chat=ME)
-    assert again.referee.asked[-1][1]["plan"] == PLAN and me(again)["energy"] == 7
+    assert again.referee.asked[-1][1]["plan"] == PLAN and me(again)["energy"] == 8
 
 
 def test_the_early_plan_button_keeps_the_text_when_there_is_no_energy():

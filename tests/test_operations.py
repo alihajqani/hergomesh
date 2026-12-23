@@ -72,9 +72,9 @@ def test_the_chance_grows_with_each_solved_obstacle():
 
 # ---- starting and stopping
 
-def test_a_job_costs_energy_and_only_one_is_open():
+def test_opening_a_job_is_free_and_only_one_is_open():
     store, me = world_with_job()
-    assert store.player(me)["energy"] == 9
+    assert store.player(me)["energy"] == 10
     refused("job_open", ops.start, store, me, scene_id(store), NOW)
     ops.drop(store, me, NOW)
     assert job(store, me) is None
@@ -116,7 +116,7 @@ def test_scouting_finds_a_hidden_obstacle_then_secrets_then_hints():
     assert ops.scout(store, me, NOW, Dice()).what == "secret"
     third = ops.scout(store, me, NOW, Dice())
     assert third.what == "hint" and third.text == ("لباس نگهبان", "نگهبان دم در")
-    assert store.player(me)["energy"] == 5
+    assert store.player(me)["energy"] == 6
 
 
 def test_scouting_can_look_at_one_obstacle():
@@ -151,7 +151,7 @@ def test_buying_costs_the_price_and_one_energy():
     store, me = world_with_job()
     moto = int(ref(store, "موتور")[1:])
     ops.buy(store, me, moto, NOW)
-    assert (store.player(me)["coins"], store.player(me)["energy"]) == (4800, 8)
+    assert (store.player(me)["coins"], store.player(me)["energy"]) == (4800, 9)
     refused("have_it", ops.buy, store, me, moto, NOW)
     assert ref(store, "موتور") in ops.have(store, job(store, me))
 
@@ -171,7 +171,7 @@ def test_what_cannot_be_bought_or_paid():
     refused("unknown_thing", ops.buy, store, me, 9999, NOW)
     store.run("UPDATE players SET coins=10 WHERE id=?", me)
     refused("no_coins", ops.buy, store, me, int(ref(store, "موتور")[1:]), NOW)
-    assert store.player(me)["energy"] == 9
+    assert store.player(me)["energy"] == 10
 
 
 def test_getting_a_tool_for_free_is_a_coin_flip():
@@ -204,7 +204,7 @@ def test_a_perfect_plan_pays_at_once():
     assert [mark.state for mark in result.marks] == ["solved"] * 5
     assert job(store, me) is None
     assert [row["name"] for row in body.tools(store, me)] == ["موتور"]  # the strong one is left
-    assert store.player(me)["energy"] == 7
+    assert store.player(me)["energy"] == 8
     story = store.one("SELECT * FROM actions WHERE id=?", result.action_id)
     assert (story["kind"], story["success"], story["delta"]) == ("theft", 1, 1000)
 

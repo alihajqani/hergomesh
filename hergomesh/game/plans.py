@@ -6,7 +6,7 @@ from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (BAIL_COST, BOUNTY_FEE, BOUNTY_MIN, DISASTER, ENERGY_MAX,
                                   ESCAPE_NEED, ESCAPE_PENALTY, FIRST_WIN_MAX, HOSPITAL_SECONDS, JAIL_CHANCE, JAIL_SECONDS,
-                                  LEGEND, ODDS, PLAN_COST, TARGET_SHARE, Odds, chain_bonus, clean_text,
+                                  CITY_PAY, LEGEND, ODDS, PLAN_COST, TARGET_SHARE, Odds, chain_bonus, clean_text,
                                   needed, roll, won)
 from hergomesh.referee import ready_made
 
@@ -138,6 +138,8 @@ def _apply(store, player_id, target_id, verdict, now, rng, dice=None):
         return Outcome("rejected", layer=verdict.layer)
 
     chance, reward = ODDS[verdict.difficulty]
+    if not target_id:
+        reward = CITY_PAY[verdict.difficulty]
     need, rolled = needed(chance), dice or roll(rng)
     outcome = Outcome("done", success=won(rolled, need), layer=verdict.layer, target_id=target_id,
                       difficulty=verdict.difficulty, roll=rolled, need=need)
@@ -261,4 +263,6 @@ def escape(store, player_id, now, rng, dice=None) -> tuple:
         if not free:
             store.run("INSERT OR REPLACE INTO escapes(player_id, jail_until) VALUES(?,?)",
                       player_id, until)
+            store.run("UPDATE cells SET jail_until=? WHERE player_id=? AND jail_until=?",
+                      until, player_id, player["jail_until"])  # still the same stay
     return rolled, ESCAPE_NEED, free

@@ -212,7 +212,7 @@ def test_the_first_win_is_no_free_treasure_and_no_free_shot_at_a_player():
 
 def test_a_lucky_first_plan_keeps_its_full_reward():
     store, cat, _ = world()
-    assert plan(store, cat, referee=FakeReferee(difficulty=5), dice=Dice(5, 4)).delta == 1200
+    assert plan(store, cat, referee=FakeReferee(difficulty=5), dice=Dice(5, 4)).delta == 700
 
 
 def test_the_dice_match_the_odds_table():

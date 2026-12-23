@@ -3,6 +3,8 @@
 import statistics
 
 DAY = 86400
+# Opening a job is free, so a look at one is not an operation. A job counts from its first step.
+PLAYED = "(won=1 OR json_extract(data, '$.steps')>0)"
 
 
 def seen(store, player_id, now):
@@ -28,8 +30,10 @@ def _second_job(store, now):
     """(percent, players) who started a second operation within a week of their first."""
     players, again = store.one(
         "SELECT COUNT(*), COUNT(CASE WHEN EXISTS(SELECT 1 FROM jobs WHERE player_id=first.player_id"
+        f" AND {PLAYED}"
         " AND id!=first.id AND created_at<=first.at+?) THEN 1 END) FROM"
-        " (SELECT player_id, MIN(id) AS id, MIN(created_at) AS at FROM jobs GROUP BY player_id) AS first"
+        " (SELECT player_id, MIN(id) AS id, MIN(created_at) AS at FROM jobs"
+        f" WHERE {PLAYED} GROUP BY player_id) AS first"
         " WHERE at+?<=?", 7 * DAY, 7 * DAY, now)  # only weeks that are over
     return (round(100 * again / players), players) if players else None
 
@@ -45,7 +49,7 @@ def report(store, now) -> dict:
         " WHERE events.kind='heist' GROUP BY events.id")]
     stories = count("SELECT COUNT(*) FROM actions")
     return {
-        "jobs": (count("SELECT COUNT(*) FROM jobs"), count("SELECT COUNT(*) FROM jobs WHERE won=1")),
+        "jobs": (count(f"SELECT COUNT(*) FROM jobs WHERE {PLAYED}"), count("SELECT COUNT(*) FROM jobs WHERE won=1")),
         "again": _second_job(store, now),
         "players": count("SELECT COUNT(DISTINCT player_id) FROM seen"),
         "today": count("SELECT COUNT(*) FROM seen WHERE day=?", today),

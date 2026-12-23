@@ -249,10 +249,10 @@ class App(Screens):
         return (Button(texts.BUTTON_HEIST, "heist"), *self._plan_button())
 
     def _escape_rows(self, player_id):
-        """The way out of jail, while this player still has a try."""
-        if plans.may_escape(self.store, player_id, self.clock()):
-            return ((Button(texts.BUTTON_ESCAPE, "escape"),),)
-        return ()
+        """What is left to do in jail: the way out, while this player still has a try, and the cell."""
+        out = ((Button(texts.BUTTON_ESCAPE, "escape"),),)
+        return (*(out if plans.may_escape(self.store, player_id, self.clock()) else ()),
+                *self._cell_rows(player_id))
 
     def _group_menu(self):
         return (self._again_row(),
@@ -749,7 +749,7 @@ class App(Screens):
             await self._send(tg_id, texts.REFUSED[refused.code])
             return
         await self._send(tg_id, texts.escaped(rolled, need, free),
-                         ((Button(texts.BUTTON_AGAIN, "jobs"),),) if free else ())
+                         ((Button(texts.BUTTON_AGAIN, "jobs"),),) if free else self._cell_rows(player_id))
 
     async def _on_jobs(self, tap):
         return Popup(after=self._offer_jobs(tap.chat_id, tap.player))

@@ -11,14 +11,14 @@ import time
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import body, freetext, operations, world
+from hergomesh.game import body, freetext, jail, operations, world
 from hergomesh.game.errors import Refused, check_free
 
 log = logging.getLogger(__name__)
 
 BUTTONS = {"scene": (int,), "card": (), "scout": (), "gym": (), "train": (int,), "coach": (int,),
            "shop": (), "item": (int,), "buy": (int,), "grab": (int,), "go": (), "went": (), "run": (),
-           "drop": (), "flag": (int,), "early": (int, int)}
+           "drop": (), "flag": (int,), "early": (int, int), "cell": (str,)}
 OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
 
 
@@ -160,6 +160,28 @@ class Screens:
             await self._send(self.owner_id, texts.scene_report(scene_id, world.card(self.store, scene_id)))
         return texts.REPORTED
 
+    # ---- the cell
+
+    def _cell_rows(self, player_id):
+        """What a prisoner can still do in this stay."""
+        now = self.clock()
+        if not jail.may(self.store, player_id, now):
+            return ()
+        job = operations.current(self.store, player_id, now)
+        talk = (Button(texts.BUTTON_CELL_TALK, "cell:talk"),) if job and job.state == "open" else ()
+        return ((*talk, Button(texts.BUTTON_CELL_TRAIN, "cell:train")),)
+
+    async def _on_cell(self, tap, what):
+        player_id, now = tap.player["id"], self.clock()
+        if what == "talk":
+            text = texts.cell_talk(jail.talk(self.store, player_id, now))
+        elif what == "train":
+            text = texts.cell_train(jail.train(self.store, player_id, now))
+            self._daily_progress(player_id, "train")
+        else:
+            return texts.BAD_BUTTON
+        return Popup(after=self._reply(tap.chat_id, text, self._escape_rows(player_id)))
+
     # ---- the gym
 
     def _gym(self, player_id, note=""):
@@ -213,26 +235,32 @@ class Screens:
         for hint in job.hints:
             obstacle, place = map(int, hint.split("."))
             hinted.add(job.card["obstacles"][obstacle]["solutions"][place]["id"])
-        rows = [(Button(texts.item_button(thing, f"t{thing['id']}" in owned, thing["id"] in hinted),
+        rows = [(Button(texts.item_button(operations.named(job, thing), f"t{thing['id']}" in owned, thing["id"] in hinted),
                         f"item:{thing['id']}"),) for thing in operations.shelf(self.store, job)]
         rows.append((Button(texts.BUTTON_CARD, "card"),))
         return Popup(after=self._finish(tap.chat_id, tap.message_id,
                                         texts.shop(self.store.player(job.player_id)["coins"]), rows))
 
-    def _offer(self, thing, coins, back=None):
+    def _offer(self, thing, player_id, back=None, note=""):
         """A thing with its price, and the buttons to buy it, get it free, or go back."""
-        choices = [Button(texts.buy_button(thing), f"buy:{thing['id']}")]
+        coins = self.store.player(player_id)["coins"]
+        choices = []
+        if coins >= world.COSTS[thing["cost"]]:
+            choices.append(Button(texts.buy_button(thing), f"buy:{thing['id']}"))
         if thing["type"] == "tool":
             choices.append(Button(texts.BUTTON_GRAB, f"grab:{thing['id']}"))
-        return texts.item(thing, coins), (tuple(choices), (back or Button(texts.BUTTON_CARD, "card"),))
+        text = texts.item(thing, coins)
+        rows = (tuple(choices),) if choices else ()
+        return (f"{note}\n\n{text}" if note else text,
+                (*rows, (back or Button(texts.BUTTON_CARD, "card"),)))
 
     async def _on_item(self, tap, thing_id):
-        self._open_job(tap.player["id"])
+        job = self._open_job(tap.player["id"])
         thing = world.thing(self.store, thing_id)
         if not thing or thing["type"] == "skill":
             raise Refused("unknown_thing")
         return Popup(after=self._finish(tap.chat_id, tap.message_id, *self._offer(
-            thing, tap.player["coins"], Button(texts.BUTTON_BACK, "shop"))))
+            operations.named(job, thing), job.player_id, Button(texts.BUTTON_BACK, "shop"))))
 
     async def _on_buy(self, tap, thing_id):
         thing = operations.buy(self.store, tap.player["id"], thing_id, self.clock())
@@ -242,7 +270,7 @@ class Screens:
         player_id = tap.player["id"]
         odds = operations.grab_odds(self.store, player_id, thing_id, self.clock())
         return self._lucky(tap, odds, lambda dice: texts.grabbed(
-            world.thing(self.store, thing_id),
+            operations.named(self._job(player_id), world.thing(self.store, thing_id)),
             operations.grab(self.store, player_id, thing_id, self.clock(), self.rng, dice=dice)))
 
     # ---- the big moment
@@ -367,7 +395,7 @@ class Screens:
         elif reply.status == "long_plan":
             await self._finish(tg_id, message_id, texts.LONG_PLAN, ((Button(texts.BUTTON_CARD, "card"),),))
         elif reply.status == "offer":
-            await self._finish(tg_id, message_id, *self._offer(reply.thing, player["coins"]))
+            await self._finish(tg_id, message_id, *self._offer(reply.thing, player_id, note=reply.text))
         elif reply.status == "chat":
             await self._finish(tg_id, message_id, reply.text or texts.HELP,
                                ((Button(texts.BUTTON_GO, "go"), Button(texts.BUTTON_CARD, "card")),) if job else

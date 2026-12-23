@@ -51,7 +51,7 @@ def test_a_goal_opens_a_scene_of_the_city():
     bank = scene_id(store)
     reply = play(freetext.goal, store, me, "می‌خوام بانک رو بزنم", {"goal": True, "scene": bank})
     assert (reply.status, reply.job.card["title"]) == ("started", BANK)
-    assert store.player(me)["energy"] == 9
+    assert store.player(me)["energy"] == 10
     offered = reply.referee.asked[0][1]
     assert bank in [scene["id"] for scene in offered["city"]] and len(offered["examples"]) == 2
 
@@ -106,6 +106,7 @@ def test_a_goal_is_refused_before_the_model_is_asked():
     store, me = idle()
     refused("empty", freetext.goal, store, me, "@x")
     store.run("UPDATE players SET energy=0 WHERE id=?", me)
+    store.run("INSERT INTO chats VALUES(?,?,?)", me, int(NOW // DAY), freetext.FREE_TEXTS)
     refused("no_energy", freetext.goal, store, me, "بانک")
 
 
@@ -179,9 +180,9 @@ def test_training_by_text():
 def test_small_talk_and_refusal_in_a_step():
     store, me = world_with_job()
     assert play(freetext.step, store, me, "چه خبر", {"move": "none", "reply": "خبری نیست"}).status == "chat"
-    assert store.player(me)["energy"] == 9
+    assert store.player(me)["energy"] == 10
     assert play(freetext.step, store, me, "بد", {"allowed": False}).status == "rejected"
-    assert store.player(me)["energy"] == 8
+    assert store.player(me)["energy"] == 9
 
 
 def test_the_model_is_not_told_what_the_player_has_not_seen():
@@ -305,7 +306,7 @@ def test_a_scout_with_nothing_left_to_find_rolls_no_dice(monkeypatch):
 def test_a_refused_final_plan_costs_its_energy():
     store, me = world_with_job()
     assert play(freetext.final, store, me, "بد", {"allowed": False}).status == "rejected"
-    assert store.player(me)["energy"] == 7 and ops.current(store, me, NOW).state == "open"
+    assert store.player(me)["energy"] == 8 and ops.current(store, me, NOW).state == "open"
 
 
 # ---- the chase
@@ -395,7 +396,7 @@ def test_a_whole_plan_sent_as_a_step_is_kept_with_the_job():
     reply = early(store, me)
     job = ops.current(store, me, NOW)
     assert (reply.status, job.early, job.plans, reply.job.plans) == ("early", WHOLE, 1, 1)
-    assert store.player(me)["energy"] == 9 and not store.one("SELECT 1 FROM chats")
+    assert store.player(me)["energy"] == 10 and not store.one("SELECT 1 FROM chats")
     assert ops.early_plan(store, me, job.id, 1, NOW) == WHOLE
 
 

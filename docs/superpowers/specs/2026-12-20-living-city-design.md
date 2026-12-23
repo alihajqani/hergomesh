@@ -68,13 +68,13 @@ Also dropped: writing every scenario by hand (it runs out), and letting the mode
 
 | Tier | Obstacles | Of these, hidden | Reward (coins) |
 |---|---|---|---|
-| 1 | 2 | 0 | 100 |
-| 2 | 2 | 0 | 240 |
-| 3 | 3 | 1 | 500 |
+| 1 | 2 | 0 | 180 |
+| 2 | 2 | 0 | 320 |
+| 3 | 3 | 1 | 600 |
 | 4 | 5 | 1 | 1000 |
 | 5 | 6 | 2 | 2400 |
 
-Rewards are twice the quick-job table, because an operation also costs time, energy and tools. **(call)**
+Rewards of tiers 1 to 3 were 100, 240 and 500 until 2026-12-23. A tap on the "hard" quick job then paid more for each energy than a fully prepared job of these tiers, so they went up and the quick jobs went down: 50, 150 and 700 coins for the three on offer (`CITY_PAY`). What a plan can take from another player did not change. **(call)**
 
 **Big jobs need training.** A scene of tier 4 or 5 has one visible obstacle that only a skill solves, at level 3 for tier 4 and level 4 for tier 5. A body starts at level 2 at most, so this takes days in the gym, or a coach. A tool, an unlisted thing or a clever idea does not solve it. If the model's draft has no such obstacle, the code turns the obstacle with a skill into one; with no skill at all, the scene becomes tier 3. **(call, after the owner played the first version: the bank was too easy)**
 
@@ -96,7 +96,7 @@ Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
              But the camera has your face. The police are after you.
 ```
 
-1. **Goal** (1 energy). The player writes what they want. The model either picks a scene that exists or drafts a new one. The player sees the job card: the visible obstacles and what they already have.
+1. **Goal** (free; since 2026-12-23). Opening a card by button never costs energy. A written goal uses the model, so goals and small talk share five free texts a day, refused ones too, and then cost 1 energy. The player writes what they want. The model either picks a scene that exists or drafts a new one. The player sees the job card: the visible obstacles and what they already have.
 2. **Preparation** (1 energy per step). Text, or buttons for scouting, training and buying.
 3. **Go** (2 energy). The player taps "Go" and writes the final plan, at most 500 characters. They may do this at once, without preparing.
 4. **Result.** A line for each obstacle, the chance and the total to beat; then two real Telegram dice fall under that message; after about four seconds a new message gives the dice, their total and the story.
@@ -104,11 +104,17 @@ Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
 
 **A plan that comes too early (added on 2026-12-21).** When a step is a whole plan, the game keeps its text with the open job and shows one button that carries out that same text. It costs no energy and uses up no free chat. The button stops working when a newer plan replaces it, the job is carried out, or the job is closed. A text over the plan limit is not kept; the player is told to shorten it. **(call)**
 
+**A lost job opens a door (added on 2026-12-23).** A loss gives away one thing about the first obstacle that broke the plan: a secret, or else a thing that helps. When those obstacles have nothing to tell, it is a secret of a solved one, because the tools of this plan are gone.
+
+**The player's own names (added on 2026-12-23).** When a player calls a helper or a tool by a name, the job keeps it: the offer, the card, the result and the referee use it. The code takes a name only if its words are in the player's text. What the thing is and what it costs still comes from the game. A name stays for the whole job, also when the player leaves it out later, and goes with a helper or a tool that a lost plan took.
+
+**Jail (added on 2026-12-23).** Once in each stay a prisoner may hear one thing about the open job from a cellmate, or train strength. Both are free.
+
 A player has one open job. It is dropped after 7 days without a step (training counts, so that days in the gym do not end it), or by a button. After a lost operation the job stays open with everything the player found, so they can prepare better and try again. **(call)** The same scene can be won once a week by the same player. **(call)**
 
 ### What a private text means
 
-In this order: an answer to an open fight or chase; an answer the bot asked for; a step of the open job; a new goal. A text with no goal in it ("hello") gets a short answer and its energy back, at most 5 times a day.
+In this order: an answer to an open fight or chase; an answer the bot asked for; a step of the open job; a new goal. A text with no goal in it ("hello") gets a short answer and its energy back, at most 5 times a day (together with goals).
 
 ### Steps
 

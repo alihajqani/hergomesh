@@ -45,7 +45,7 @@ def test_a_ready_job_is_played_with_the_odds_it_shows():
     assert [offer.split(":")[1] for offer in offers] == ["1", "3", "5"]
     town.referee.verdict.difficulty = 1  # the model thinks it is easy, but the job says otherwise
     town.tap(20, offers[1], chat=20)
-    assert town.player(20)["coins"] == 750 and town.player(20)["energy"] == 8
+    assert town.player(20)["coins"] == 650 and town.player(20)["energy"] == 8
     assert town.referee.plans[0][0] in words.JOBS[3]
 
 
