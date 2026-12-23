@@ -44,7 +44,7 @@ This sends 30 Persian plans to the model and prints the difficulty, the texts an
 python3 scripts/try_operations.py
 ```
 
-This one tries operations: lazy, middling and careful plans for 10 scenes with the same tools, new goals, steps, and texts that must be refused. It passes when the careful plan beats the lazy one in at least 9 of 10 scenes. It takes some minutes, because a free model refuses many requests at once.
+This one tries operations: lazy, middling and careful plans for 10 scenes with the same tools, new goals, steps, and texts that must be refused. It passes when the careful plan beats the lazy one in at least 9 of 10 scenes. It takes some minutes, because a free model refuses many requests at once. `INCONCLUSIVE` means that the service left too many scenes unanswered to judge the model; run it again later.
 
 Two smaller trials, on a city that lives only in memory:
 
@@ -60,7 +60,7 @@ python3 scripts/try_speed.py    # how long do five game requests take, with this
 .venv/bin/python -m hergomesh
 ```
 
-Run only one copy of the bot. Everything is stored in `hergomesh.db`. To back it up while the bot is running, use SQLite's own command, because a plain copy of the file can miss recent data:
+Only one copy can run on a database: a second one stops at once and names the process that is running. The lock is the file `hergomesh.db.lock`; it may stay behind and needs no cleaning. A copy on another machine with the same token is not stopped, but the owner gets a `Conflict` alarm. Everything is stored in `hergomesh.db`. To back it up while the bot is running, use SQLite's own command, because a plain copy of the file can miss recent data:
 
 ```bash
 sqlite3 hergomesh.db ".backup backup.db"
@@ -85,7 +85,9 @@ Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day, and nothing
 - `hergomesh.log`: the program's own log.
 - `journal-YYYY-MM-DD.jsonl`: what players write and tap, every message and die of the bot, every request to the model with its answer and time, and the warnings and errors. It has no Telegram ids: players are "بازیکن ۳ «nickname»" and groups are neighborhoods. Phone numbers and @usernames that someone writes are hidden.
 
-Every hour in which someone played, the owner gets one message in plain Persian: what each player tried and how it ended, where someone got lost, and what broke. The model writes it from the journal; if it does not answer, the code sends counts instead. `/report` asks for the last hour at once. Errors, and three failed model requests in a row, reach the owner right away, at most every ten minutes.
+Every hour in which someone played, the owner gets one message in plain Persian: what each player tried and how it ended, where someone got lost, and what broke. The model writes it from the journal; if it does not answer, the code sends counts instead. `/report` asks for the last hour at once. Errors, and three failed model requests in a row, reach the owner right away, at most every ten minutes. An alarm that could not be delivered is sent again.
+
+When Telegram could not be reached for a minute or more, or the bot was off for ten minutes or more, the owner hears from when to when, as soon as the bot is back. The log has one line for such an outage, not one for each try.
 
 To give the journal to an AI, turn it into one readable text:
 
