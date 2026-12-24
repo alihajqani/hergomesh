@@ -8,7 +8,7 @@ import json
 import random
 from dataclasses import dataclass, field
 
-from hergomesh.game import body, offices, places, seeds, world
+from hergomesh.game import body, officer, offices, places, seeds, whodunit, world
 from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (DISASTER, ENERGY_MAX, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
@@ -105,6 +105,7 @@ class Result:
     change: dict | None = None  # what the neighborhood did after a win
     ousted: dict | None = None  # the player who lost the office because of it
     freed: dict | None = None  # the friend in jail that the job was for
+    case: int | None = None  # the event where others look for who did it
 
 
 # ---- jobs in the database
@@ -376,13 +377,14 @@ def _try(store, job, percent, now, rng, dice) -> Step:
     dice, need = dice or roll(rng), needed(percent)
     step = Step(won(dice, need), dice, need, jailed=dice == DISASTER)
     if step.jailed:
-        _jail(store, job.player_id, now)
+        _jail(store, job, "jail", now)
     job.steps += 1
     return step
 
 
-def _jail(store, player_id, now):
-    store.run("UPDATE players SET jail_until=? WHERE id=?", now + JAIL_SECONDS, player_id)
+def _jail(store, job, how, now):
+    store.run("UPDATE players SET jail_until=? WHERE id=?", now + JAIL_SECONDS, job.player_id)
+    officer.meet(store, job.player_id, how, job.card["title"], now)
 
 
 def _secret(job, index):
@@ -704,7 +706,7 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
                 job.offers.pop(str(thing_id), None)
             if rolled == DISASTER or rng.randrange(100) < JAIL_CHANCE:
                 result.penalty = "jail"
-                _jail(store, player_id, now)
+                _jail(store, job, "jail", now)
             result.door = _door(store, job, marks)
             job.story = result.story
             _save(store, job)
@@ -754,6 +756,9 @@ def _pay(store, job, result, now, ways):
     hood = job.hood or player["neighborhood_id"]
     result.ousted = offices.robbed(store, job.scene_id, hood, job.player_id, ways, now)
     result.change = places.harden(store, job.scene_id, hood, ways, now)
+    if job.card["kind"] == "theft" and not friend and not result.caught:
+        result.case = whodunit.open_case(store, job.player_id, result.action_id, hood, job.card["title"],
+                                         result.delta, ways, now)
 
 
 # ---- the chase
@@ -765,17 +770,17 @@ def _chased(store, job_id):
     return _job(row)
 
 
-def flight_odds(store, job_id, idea) -> Odds:
-    """What getting away needs: breath, a ride and a good idea help."""
+def flight_odds(store, job_id, idea, now) -> Odds:
+    """What getting away needs: breath, a ride and a good idea help, and an angry officer does not."""
     job = _chased(store, job_id)
     breath = body.level(store, job.player_id, world.find_thing(store, "skill", "نفس")["id"])
     return Odds(needed(min(RUN_MAX, RUN_CHANCE + RUN_BREATH * breath + RUN_RIDE * job.chase["ride"]
-                           + RUN_IDEA * bool(idea))))
+                           + RUN_IDEA * bool(idea)) - officer.WARY * officer.about(store, job.player_id, now)["heat"]))
 
 
 def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
     """Get away with the loot, or lose half of it and go to jail."""
-    job, odds = _chased(store, job_id), flight_odds(store, job_id, idea)
+    job, odds = _chased(store, job_id), flight_odds(store, job_id, idea, now)
     with store.tx():
         rolled = dice or roll(rng)
         result = Result(odds.chance, odds.need, rolled, True, "", layer, reward=job.chase["reward"],
@@ -784,7 +789,9 @@ def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
         result.story = f"{result.before}\n{endings[result.caught]}"
         if result.caught:
             result.penalty = "jail"
-            _jail(store, job.player_id, now)
+            _jail(store, job, "caught", now)
+        else:
+            officer.meet(store, job.player_id, "away", job.card["title"], now)
         _pay(store, job, result, now, job.chase.get("ways", []))
     return result
 

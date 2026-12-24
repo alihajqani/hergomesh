@@ -294,7 +294,29 @@ Added on 2026-12-24. The rest of the game differs for each player, so two people
 - Most players have no group, so it also goes to them in private, with a button to stop it. After three days without playing it stops by itself.
 - When one of its stories is hidden later, everything the model wrote from them goes.
 
-## 11. The referee
+## 11. Who did it, and the officer who remembers
+
+Added on 2026-12-24. All numbers here are **(call)**. Neither part needs a model.
+
+**The case.** Until now a robbery was a story about a stranger: the group read a nickname and had nothing to say. Now the deed is known and the person is not.
+
+- A won theft without a chase, or with a successful one, opens a case in the neighborhood that was robbed. The first minute, freeing a friend and other kinds of jobs do not. There is one open case for each neighborhood, and one a day for each thief.
+- The four suspects are real players who were here in the last 14 days, neighbors first. Who was in jail or hospital has an alibi. With fewer than three others there is no case: a made-up suspect would only tell that the others are real.
+- Of the three clues, up to two name a tool or helper that was really used, and the rest are ready ones. All three fit the thief, and every other suspect misses at least one. So "does not fit" is certain, and "fits" is not.
+- Everybody asks once, about one suspect, and hears of one clue. The next one who asks about the same suspect hears of the next clue. The answer is a popup, so nobody else sees it. The group has to put the answers together, and the thief can lie.
+- Everybody accuses once. The message counts the accusations. After six hours the suspect with the most is the one the neighborhood means.
+- The thief is named: 30% of the loot goes to those who were right. This moves coins and makes none.
+- An innocent is named: 50 coins as an apology. Only the number of those who were right is told, not the name.
+- A thief who gets away while at least two people guessed gets 15% of the loot, at most 150 coins, and a button to boast. Without the boast the name stays a secret.
+- While it is a secret, the story is not on the page, in the channel or in the newspaper, and cannot be shared.
+- Innocent suspects hear of it in private, at most once a day, unless they asked not to be disturbed.
+- A case is an event, like a trial. It is sent again when it did not arrive, and it does not end while Telegram cannot be reached.
+
+**The officer.** Each player has one of seven officers for good. The table `officers` keeps the last meeting, and a ready line brings it up after the next one: jail, a chase, breaking out, or the end of a case. Each escape makes the officer angrier, up to three steps, and each step takes 5% off the chance of the next flight. An arrest calms the officer at once, and two quiet days take one step off.
+
+Not built yet: the officer does not come up after fights and group heists.
+
+## 12. The referee
 
 The model never decides who wins and never sets a number of coins. It answers these questions, each with one JSON object:
 
@@ -320,17 +342,17 @@ The model never decides who wins and never sets a number of coins. It answers th
 
 **Load.** An operation written fully in text needs about 8 requests, where a plan needs 1 today. With the prices and sizes in the first design, that is about $0.004 to $0.009 per operation on the paid backup. At 14 seconds per request and 3 at a time, one provider serves about 770 requests an hour, or about 95 such operations. The daily limit of the backup is 1,500 requests, or about 185 operations. These are estimates. The requests here are larger than today's, so they must be measured.
 
-## 12. What the player sees
+## 13. What the player sees
 
 - The "jobs" key opens the job card if a job is open. Otherwise it offers the three quick jobs, three scenes of the city, and "my own plan".
 - The job card shows the obstacles (solved, known, or "something you have not seen yet" when hidden ones remain), what the player has, and the buttons Scout, Train, Buy, Go and Drop. It does not say how many are hidden.
 - `/me` also shows skills, tools, the weakness, the standing guard and "do not disturb".
 - Nothing changes in groups, except that stories of operations and contests, and the result of the plan of the day, can be shared like plans today.
 
-## 13. Technical shape
+## 14. Technical shape
 
 - The same stack: Python, aiogram, SQLite, one process. No new package.
-- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices, the plan of the day (`daily`), newspapers (`papers`, `paper_posts`, `no_paper`). The name `posts` is taken: that table says where stories were shown.
+- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices, the plan of the day (`daily`), newspapers (`papers`, `paper_posts`, `no_paper`), officers of the police (`officers`). A case has no table: it is an event. The name `posts` is taken: that table says where stories were shown.
 - A job stores its own copy of the scene.
 - Deadlines of chases, contests and robberies of an office are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
 - Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.
@@ -338,7 +360,7 @@ The model never decides who wins and never sets a number of coins. It answers th
 - The ready scenes live in one data file. Persian player texts stay in `texts.py`. The prompts for operations get their own module beside `referee.py`.
 - Telegram ids, usernames and phone numbers are never sent to a model.
 
-## 14. Order of building
+## 15. Order of building
 
 Each step leaves a game that can be played.
 
@@ -352,7 +374,7 @@ Each step leaves a game that can be played.
 
 Tests use a fake referee and no network, as today.
 
-## 15. How we know it works (the targets are guesses)
+## 16. How we know it works (the targets are guesses)
 
 | Measure | Target |
 |---|---|
@@ -361,7 +383,7 @@ Tests use a fake referee and no network, as today.
 | Attacks that get a live answer | 30% |
 | New scenes that the owner has to remove | under 10% |
 
-## 16. Risks
+## 17. Risks
 
 | Risk | Answer |
 |---|---|
@@ -369,7 +391,7 @@ Tests use a fake referee and no network, as today.
 | The same scene is created twice | the list of likely matches; `/merge` |
 | A player's text puts something bad into the shared city | the model writes the scene, not the player; safety check, reports, `/drop` |
 | Too complex for a newcomer | quick jobs stay first; a job card shows only the next moves |
-| Extra accounts used to win contests or keep an office | the limits in sections 7 and 9 |
+| Extra accounts used to win contests or keep an office | the limits in sections 7, 9 and 11 |
 | Coins grow too fast | fixed rewards, tools and coaches remove coins; tune in the closed test |
 | The first version has not been tested with real groups. The owner finds it too thin and will test after the game is more complete | build steps 1 and 2 first, then the owner plays it |
 

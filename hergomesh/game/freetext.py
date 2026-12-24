@@ -454,7 +454,7 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
 
 
 async def _flee(store, job, idea, endings, layer, clock, rng, throw):
-    dice = await throw_dice(store, job.player_id, throw, operations.flight_odds(store, job.id, idea))
+    dice = await throw_dice(store, job.player_id, throw, operations.flight_odds(store, job.id, idea, clock()))
     return operations.flee(store, job.id, idea, endings, layer, clock(), rng, dice)
 
 

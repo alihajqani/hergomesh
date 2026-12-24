@@ -113,6 +113,9 @@ CREATE TABLE IF NOT EXISTS papers(
   done INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paper_posts(day INTEGER NOT NULL, chat_id INTEGER NOT NULL, PRIMARY KEY(day, chat_id));
 CREATE TABLE IF NOT EXISTS no_paper(player_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS officers(
+  player_id INTEGER PRIMARY KEY, officer INTEGER NOT NULL, met INTEGER NOT NULL, heat INTEGER NOT NULL,
+  at REAL NOT NULL, last TEXT, word TEXT);
 CREATE TABLE IF NOT EXISTS looks(player_id INTEGER PRIMARY KEY, theme TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -209,7 +212,7 @@ class Store:
         cursor = self.run("INSERT INTO neighborhoods(chat_id, name) VALUES(?, ?)", chat_id, name)
         return self.neighborhood(cursor.lastrowid)
 
-    # events: heists, trials and city events
+    # events: heists, trials, cases and city events
 
     def new_event(self, kind, neighborhood_id, state, ends_at, now, data=None) -> int:
         return self.run(

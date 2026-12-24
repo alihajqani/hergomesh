@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 
+from hergomesh.game import officer
 from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (BAIL_COST, BOUNTY_FEE, BOUNTY_MIN, DISASTER, ENERGY_MAX,
@@ -199,6 +200,7 @@ def punish(store, outcome, player_id, kind, now, rng):
     elif outcome.roll == DISASTER or rng.randrange(100) < JAIL_CHANCE:
         outcome.penalty = "jail"
         store.run("UPDATE players SET jail_until=? WHERE id=?", now + JAIL_SECONDS, player_id)
+        officer.meet(store, player_id, "jail", "", now)
 
 
 def _known(store, nickname):
@@ -266,7 +268,9 @@ def escape(store, player_id, now, rng, dice=None) -> tuple:
     until = 0 if free else player["jail_until"] + ESCAPE_PENALTY
     with store.tx():
         store.run("UPDATE players SET jail_until=? WHERE id=?", until, player_id)
-        if not free:
+        if free:
+            officer.meet(store, player_id, "out", "", now)
+        else:
             store.run("INSERT OR REPLACE INTO escapes(player_id, jail_until) VALUES(?,?)",
                       player_id, until)
             store.run("UPDATE cells SET jail_until=? WHERE player_id=? AND jail_until=?",

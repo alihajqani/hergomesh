@@ -1,5 +1,6 @@
 """Stories: sharing them, reporting them, titles and bans."""
 
+from hergomesh.game import whodunit
 from hergomesh.game.errors import Refused
 
 SHARE_LIMIT = 3  # stories per group per minute
@@ -20,6 +21,8 @@ def share_story(store, action_id, player_id, now):
         raise Refused("not_yours")
     if action["hidden"]:
         raise Refused("hidden")
+    if whodunit.of_action(store, action_id):
+        raise Refused("case_open")
     hood = store.neighborhood(store.player(player_id)["neighborhood_id"])
     if hood["chat_id"] is None:
         raise Refused("no_group")

@@ -9,9 +9,11 @@ from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
 from hergomesh.game.fights import ANSWER_SECONDS, COST as FIGHT_COST, MOST_COINS, PURSUIT_COST, STEP, STUDY_COST, WEAK, WRITTEN
+from hergomesh.game.officer import ESCAPES
 from hergomesh.game.offices import GUARD_SECONDS, PAY as OFFICE_PAY, PRICE as OFFICE_PRICE
 from hergomesh.game.seeds import FIGHTS
 from hergomesh.game.watch import ARMS
+from hergomesh.game.whodunit import SORRY
 from hergomesh.game.world import COSTS, reward, trained as only_training
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
                                   CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, fa, chain_bonus,
@@ -90,6 +92,12 @@ REFUSED = {
     "trained": "امروز این رو تمرین کردی. بدنت استراحت می‌خواد.",
     "top_level": "تو این یکی دیگه استادی. بالاتر از این نداریم.",
     "coached": "مربی هر سه روز یه بار وقت داره.",
+    "case_closed": "این پرونده دیگه بسته شده.",
+    "case_foreign": "این پرونده مال یه محله‌ی دیگه‌ست.",
+    "case_self": "خودت رو که نمی‌تونی لو بدی!",
+    "case_accused": "یه بار گفتی کار کی بوده. حرف مرد یکیه!",
+    "case_open": "پرونده‌ی این کار هنوز بازه. بذار تموم بشه، بعد پز بده!",
+    "case_not_you": "این که کار تو نبود!",
     "scene_limit": "امروز سه تا کار تازه ساختی. فردا باز هم بساز، یا یکی از کارهای شهر رو بردار.",
 }
 
@@ -107,7 +115,7 @@ KEY_HELP = "❔ راهنمای کوتاه"
 KEY_DAILY = "🧩 نقشه‌ی روز"
 KEYS = ((KEY_JOBS, KEY_DAILY), (KEY_PEOPLE, KEY_MISSIONS), (KEY_ME, KEY_TOP, KEY_HELP))
 COMMAND_OF = {KEY_JOBS: "/plan", KEY_PEOPLE: "/people", KEY_ME: "/me", KEY_TOP: "/top",
-              KEY_DAILY: "/daily", "روزنامه": "/paper",
+              KEY_DAILY: "/daily", "روزنامه": "/paper", "پرونده": "/case", "کار کی بود؟": "/case",
               KEY_MISSIONS: "/missions", KEY_HELP: "/help", "ماموریت": "/missions",
               "مأموریت": "/missions", "راهنما": "/help"}
 
@@ -122,13 +130,14 @@ HELP_SECTIONS = {
     "operation": "🎲 عملیات: از «بریم خلاف» یه کار انتخاب کن یا هدفت رو با متن آزاد بنویس. وقتی کارت کار باز شد، هر پیام قدم بعدیته؛ شناسایی، تمرین و خرید هم دکمه دارن. آخرش نقشه رو اجرا کن. آمادگی بیشتر شانس رو بالا می‌بره.",
     "people": "👥 آدم‌های شهر: بازیکن‌ها رو ببین، جایزه روی سرشون بذار یا دوست زندانی رو آزاد کن. با «⚔️ برو سراغش» دعوا، دزدی، کلک یا شوخی راه بنداز، یا بنویس «#اسم» و نقشه‌ت رو. طرف ده دقیقه وقت داره جواب بده. اگه یکی اومد سراغ خودت، با دکمه یا با نوشتن جوابش رو بده؛ نباشی، نگهبانت («🪪 وضعیتم») جواب می‌ده. تازه‌واردها موقتاً امنن.",
     "daily": "🧩 نقشه‌ی روز: هر روز یه معمای تازه، برای کل شهر یکی. چهار تا مانع داری و هفت تا وسیله، و هر وسیله فقط یه بار به کار میاد. سه بار می‌تونی امتحان کنی، با دکمه یا با نوشتن. 🟩 یعنی درسته، 🟨 یعنی نزدیکه، 🟥 یعنی نه. انرژی نمی‌خواد و ساعت سه‌ونیم شب عوض می‌شه.\n📰 روزنامه هم هر شب ساعت ۹ درمیاد.",
+    "case": "🕵️ کار کی بود؟ وقتی یکی یه دزدی تمیز می‌کنه و گیر نمیفته، اسمش مخفی می‌مونه و پرونده باز می‌شه: سه تا سرنخ و چهار تا مظنون. 🔎 یعنی از یکی پرس‌وجو کن؛ یه سؤال داری و جوابش رو فقط خودت می‌بینی. 👉 یعنی کار خودشه؛ یه بار می‌تونی بگی. اگه بیشتر محله دزد رو بگن، لو می‌ره و یه تیکه از پولش می‌رسه به اونایی که درست گفتن. پس جواب‌هاتون رو بذارین رو هم، ولی حواستون باشه: دزد هم داره حرف می‌زنه!",
     "group": "🏘 گروه و محله: بات رو به گروه اضافه کن و دکمه‌ی سرقت گروهی رو بزن. برای شروع سرقت حداقل سه نفر لازمه؛ مراقب خیانت باشین!",
     "rules": RULES,
 }
 
 HELP_BUTTONS = ((('🎲 عملیات', 'help:operation'), ('👥 بازیکن‌ها', 'help:people')),
                 (('🏘 گروه', 'help:group'), ('📜 قانون‌ها', 'help:rules')),
-                (('🧩 نقشه‌ی روز', 'help:daily'),))
+                (('🧩 نقشه‌ی روز', 'help:daily'), ('🕵️ کار کی بود؟', 'help:case')))
 
 
 def missions_board(rows):
@@ -140,6 +149,7 @@ def missions_board(rows):
     return "\n".join(lines)
 
 PRIVATE_MENU = (("plan", "یه کار خلاف"), ("daily", "نقشه‌ی روز"), ("paper", "روزنامه‌ی شب"),
+                ("case", "کار کی بود؟"),
                 ("missions", "کارهای امروز"), ("help", "راهنمای کوتاه"),
                 ("people", "آدم‌های شهر"), ("me", "وضعیتت"), ("top", "بهترین‌ها"),
                 ("nick", "عوض کردن اسم"), ("bounty", "جایزه گذاشتن روی سر یکی"),
@@ -1373,6 +1383,7 @@ DELIVERY = {True: "از امشب هر شب ساعت ۹ میاد.", False: "با�
 PAPER_NONE = "📰 هنوز روزنامه‌ای چاپ نشده. هر شب ساعت ۹ درمیاد، اگه شهر خبری داشته باشه."
 PAPER_CITY = "🏚 شهر یادشه"
 PAPER_WANTED = "🎯 تحت تعقیب"
+PAPER_CASES = "🕵️ کار کی بود؟"
 
 
 def _paper_change(change):
@@ -1382,6 +1393,12 @@ def _paper_change(change):
     if change["added"]:
         return f"{line}: یه مانع تازه گذاشتن، {change['added']}."
     return f"{line}: حواسشون جمع شده و راه قبلی دیگه جواب نمی‌ده." if change["closed"] else f"{line}: دوباره زدنش."
+
+
+def _paper_case(case):
+    line = f"• {case['title']} ({case['hood']})"
+    return {"open": f"{line}: پرونده‌ش هنوز بازه.", "away": f"{line}: هیچ‌کس نفهمید کار کی بود.",
+            "known": f"{line}: کار {case['name']} بود!"}[case["state"]]
 
 
 def _paper_daily(today):
@@ -1407,7 +1424,139 @@ def paper(number, stories, data):
     if data["attacks"]:
         caught = f" {fa(data['caught'])} نفر هم وسط فرار گیر افتاد." if data["caught"] else ""
         parts.append(f"⚔️ دعوای روز\nامروز {fa(data['attacks'])} بار یکی رفت سراغ یکی دیگه.{caught}")
+    if data.get("cases"):
+        parts.append("\n".join((PAPER_CASES, *map(_paper_case, data["cases"]))))
     parts.append(f"{KEY_DAILY}\n{_paper_daily(data['daily'])}")
     if data["wanted"]:
         parts.append("\n".join((PAPER_WANTED, *(f"• {name}: {fa(coins)} سکه" for name, coins in data["wanted"]))))
     return "\n\n".join(part for part in parts if part)
+
+
+# ---- who did it?
+
+BUTTON_CASES = "🕵️ کار کی بود؟"
+BUTTON_OWN = "😎 کار من بود!"
+CASE_NONE = "🕵️ الان تو محله‌ت پرونده‌ی بازی نیست. وقتی یکی یه دزدی تمیز بکنه، همین‌جا پیداش می‌شه."
+CASE_NAMED = "🕵️ یکی «{}» رو تمیز انجام داده و در رفته، و اسم تو هم بین چهار تا مظنونه! بیا ببین کار کی بوده."
+CASE_OVER = "🕵️ پرونده‌ی «{}» بسته شد. نتیجه پایین‌تره."
+ACCUSED = "👉 ثبت شد: به نظر تو کار {} بوده. حالا بقیه رو هم راضی کن!"
+OWNED = "😎 گفتی کار خودت بوده. حالا همه می‌دونن!"
+
+
+def _tehran(at):
+    minutes = int((at + 12600) // 60) % 1440  # three and a half hours ahead of UTC
+    return f"{fa(minutes // 60)}:{fa(f'{minutes % 60:02}')}"
+
+
+def ask_button(name):
+    return f"🔎 {name}"
+
+
+def accuse_button(name):
+    return f"👉 {name}"
+
+
+def accused(count):
+    return f"{fa(count)} نفر می‌گن کار اینه"
+
+
+def case(data, hood, names, votes, ends_at):
+    clues = "\n".join(f"{fa(i)}. {clue['clue']}." for i, clue in enumerate(data["clues"], 1))
+    suspects = "\n".join(f"• {name}" + (f" ({accused(votes[i])})" if votes[i] else "") for i, name in enumerate(names))
+    return (f"🕵️ کار کی بود؟\nیکی زد و در رفت: «{data['title']}»، {hood}، {fa(data['coins'])} سکه.\n\n"
+            f"سرنخ‌ها:\n{clues}\n\nمظنون‌ها:\n{suspects}\n\n"
+            "🔎 یواشکی ازش پرس‌وجو کن. فقط یه سؤال داری و جوابش رو فقط خودت می‌بینی.\n"
+            "👉 بگو کار خودشه. فقط یه بار!\n"
+            f"تا ساعت {_tehran(ends_at)} وقت هست. حرف بزنین؛ دزد هم بینتونه.")
+
+
+def testimony(name, number, clue, fits, repeated=False):
+    before = "یه سؤال داشتی و جوابش این بود:\n" if repeated else ""
+    end = (f"✅ به سرنخ {fa(number)} می‌خوره. شاید خودشه!" if fits else
+           f"❌ به سرنخ {fa(number)} نمی‌خوره، پس کار این نیست.")
+    return f"{before}🔎 {name}: {clue['yes' if fits else 'no']}.\n{end}"
+
+
+def case_opened(ends_at):
+    return (f"🕵️ پرونده‌ش باز شد و اسمت بین چهار تا مظنونه. تا ساعت {_tehran(ends_at)} لو نرو! "
+            "خودت هم می‌تونی به یکی دیگه تهمت بزنی.")
+
+
+def case_end(result, thief, blamed, right):
+    head = f"🕵️ «{result.title}»"
+    if result.kind == "cancelled":
+        return f"{head}: پرونده بی‌نتیجه بسته شد."
+    if result.kind == "caught":
+        paid = (f"\n💰 {fa(result.fine // len(right))} سکه از پولش رسید به هر کی درست گفته بود: {_some(right)}."
+                if result.fine >= len(right) else "")
+        return f"🚨 لو رفت! «{result.title}» کار {thief} بود.{paid}"
+    if result.kind == "blamed":
+        lines = [f"{head}: محله گفت کار {blamed} بوده، ولی نبود! شهر با {fa(SORRY)} سکه ازش عذرخواهی کرد."]
+    elif result.votes:
+        lines = [f"{head}: محله به توافق نرسید و دزد قسر در رفت."]
+    else:
+        lines = [f"{head}: هیچ‌کس هیچی نگفت و دزد با خیال راحت خوابید."]
+    if result.right:
+        lines.append(f"🤫 {fa(len(result.right))} نفر درست گفته بودن، ولی کسی حرفشون رو باور نکرد.")
+    return "\n".join(lines)
+
+
+def case_for_thief(result):
+    if result.kind == "caught":
+        return f"🚨 لو رفتی! محله فهمید «{result.title}» کار تو بوده و {fa(result.fine)} سکه ازت گرفتن."
+    glory = f" {fa(result.glory)} سکه هم برای زرنگیت گرفتی." if result.glory else ""
+    return f"😎 هیچ‌کس نفهمید «{result.title}» کار تو بوده!{glory}\nمی‌خوای همه بدونن، یا یه راز بمونه؟"
+
+
+def owned_up(nickname, title, story):
+    return f"😎 {nickname} خودش اومد گفت: «{title}» کار من بود!\n\n{story}"
+
+
+def masked_story(title):
+    return f"یکی زد و در رفت: «{title}». هنوز هیچ‌کس نمی‌دونه کار کی بوده."
+
+
+# ---- the officer
+
+MOODS = ("فعلاً کاری به کارت نداره.", "یه کم ازت دلخوره؛ فرار ازش سخت‌تره.", "از دستت کفریه؛ فرار ازش خیلی سخت‌تره.",
+         "عکست رو زده به دیوار اتاقش؛ فرار ازش از همیشه سخت‌تره.")
+# (what happened now, how the last meeting ended): what the officer says. {} is where they last met.
+_OFFICER = {
+    ("jail", None): ("پس تو بودی! اسمم رو یادت بمونه، چون من اسمت رو نوشتم.",),
+    ("jail", "won"): ("{} از دستم در رفتی. این بار نه.", "کفشم {} پاره شد. این بار کفش نو پوشیده بودم."),
+    ("jail", "lost"): ("باز تو؟ {} گفتی بار آخرته.", "پتویی که {} بهت دادم هنوز تو همون سلوله. تا نکردیش."),
+    ("caught", None): ("بد نمی‌دوی، ولی من هر روز صبح از همین کوچه می‌دوم.",),
+    ("caught", "won"): ("{} پیچیدی دست چپ. این بار دست چپ وایساده بودم.", "{} که در رفتی، از فرداش هر روز می‌دوم."),
+    ("caught", "lost"): ("{} هم همین‌جا گرفتمت. یه کوچه‌ی دیگه بلد نیستی؟", "{} من بردم، این بار هم من. بیا بشین."),
+    ("away", None): ("یادداشت کردم: تند می‌دوه. دوباره می‌بینمت.",),
+    ("away", "won"): ("باز هم؟ {} هم همین‌جوری پیچیدی تو کوچه!", "{} در رفتی، امروز هم در رفتی. دفتر من بسته نمی‌شه."),
+    ("away", "lost"): ("{} گرفتمت، باز هم می‌گیرمت. فقط بذار نفسم جا بیاد.",),
+    ("out", None): ("قفل رو عوض می‌کنم. تو رو هم یادم می‌مونه.",),
+    ("out", "won"): ("{} از دستم در رفتی، حالا از زندان هم؟",),
+    ("out", "lost"): ("تازه برات چایی ریخته بودم!", "کجا؟ {} هم حرفمون نصفه موند!"),
+    ("exposed", None): ("می‌دونستم. فقط می‌خواستم محله خودش بگه.",),
+    ("exposed", "won"): ("{} در رفتی، ولی محله لوت داد.",),
+    ("exposed", "lost"): ("باز اسم تو اومد وسط. دفترم دیگه جا نداره.",),
+    ("unsolved", None): ("پرونده بسته شد، ولی من یه صفحه براش نگه داشتم.",),
+    ("unsolved", "won"): ("{} در رفتی، امروز هم کسی لوت نداد. یه روزی می‌شینیم حرف می‌زنیم.",),
+    ("unsolved", "lost"): ("هیچ‌کس نفهمید. ولی من یادم نرفته {} کی رو گرفتم.",),
+}
+
+
+def officer_word(word):
+    before = word["before"]
+    lines = _OFFICER[word["kind"], before and ("won" if before["kind"] in ESCAPES else "lost")]
+    where = f"سر «{before['place']}»" if before and before["place"] else "دفعه‌ی پیش"
+    return f"👮 {word['name']}: «{lines[word['met'] % len(lines)].format(where)}»"
+
+
+def officer_about(about):
+    return f"👮 مأمورت {about['name']}: {fa(about['met'])} بار هم رو دیدین. {MOODS[about['heat']]}"
+
+
+def officer_chase(about):
+    if not about["met"]:
+        return f"👮 {about['name']} دنبالته. هنوز نمی‌شناستت."
+    if about["heat"]:
+        return f"👮 باز هم {about['name']} دنبالته! {MOODS[about['heat']]}"
+    return f"👮 باز هم {about['name']} دنبالته. قیافه‌ت رو خوب یادشه."

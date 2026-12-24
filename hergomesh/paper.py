@@ -8,11 +8,11 @@ import json
 import time
 
 from hergomesh.bot import texts
-from hergomesh.game import daily, places
+from hergomesh.game import daily, places, whodunit
 from hergomesh.referee import NEWSPAPER_TASK
 
 DAY = 86400
-STORIES, CHANGES, WANTED = 5, 2, 3
+STORIES, CHANGES, CASES, WANTED = 5, 2, 3, 3
 AWAY = 3  # days without playing, after which a player is not written to
 
 
@@ -27,17 +27,20 @@ def today(now) -> int:
 def make(store, now) -> bool:
     """Put together the edition of this day. False on a day without anything to tell."""
     since, day = now - DAY, today(now)
-    stories = [row["id"] for row in store.all(
-        "SELECT id FROM actions WHERE hidden=0 AND created_at>? ORDER BY delta DESC, id DESC LIMIT ?", since, STORIES)]
+    stories = [row["id"] for row in store.all(  # a thief who is still a secret is not named
+        "SELECT id FROM actions WHERE hidden=0 AND (created_at>? OR id IN (SELECT value FROM json_each(?)))"
+        " AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY delta DESC, id DESC LIMIT ?",
+        since, json.dumps(whodunit.solved_since(store, since)), json.dumps(list(whodunit.masked(store))), STORIES)]
+    cases = whodunit.recent(store, since, CASES)
     changes = [change for change in places.changes(store, CHANGES) if change["won_at"] > since]
     tried, solved = daily.crowd(store, day)
     before = daily.crowd(store, day - 1)[0] > 0  # somebody waits for the answer of yesterday
-    if not (stories or changes or tried or before):
+    if not (stories or changes or cases or tried or before):
         return False
     attacks, caught = store.one("SELECT COUNT(*), COUNT(CASE WHEN state='caught' THEN 1 END) FROM fights"
                                 " WHERE action_id IS NOT NULL AND created_at>?", since)
     data = {
-        "stories": stories, "told": None, "changes": changes, "attacks": attacks, "caught": caught,
+        "stories": stories, "told": None, "changes": changes, "cases": cases, "attacks": attacks, "caught": caught,
         "daily": {"day": day, "tried": tried, "solved": solved, "hood": daily.best_hood(store, day),
                   "before": before},
         "wanted": [tuple(row) for row in store.all(

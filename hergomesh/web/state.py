@@ -8,7 +8,7 @@ import random
 
 from hergomesh import paper
 from hergomesh.bot import texts
-from hergomesh.game import body, daily, fights, missions, offices, opening, operations, places, watch, world
+from hergomesh.game import body, daily, fights, missions, officer, offices, opening, operations, places, watch, whodunit, world
 from hergomesh.game.rules import ENERGY_MAX
 from hergomesh.store import CENTER_ID
 from hergomesh.web import looks
@@ -67,7 +67,14 @@ def _me(store, player, now):
         "watch": _watch(store, player["id"]),
         "theme": looks.theme(store, player["id"]),
         "fresh": opening.fresh(store, player["id"]),
+        "officer": _officer(store, player["id"], now),
     }
+
+
+def _officer(store, player_id, now):
+    """Who runs after this player, once they have met."""
+    about = officer.about(store, player_id, now)
+    return about | {"mood": texts.MOODS[about["heat"]]} if about["met"] else None
 
 
 def _daily(app, player, now):
@@ -165,16 +172,17 @@ def _offers(app, player, now):
 def _events(app, player, now):
     """The open courts, heists and races where this player can do something."""
     store, shown = app.store, []
+    cases = whodunit.visible(store, player, now)  # also of another neighborhood, for a suspect
     for event in store.all("SELECT * FROM events WHERE state!='done' AND ends_at>?"
-                           " AND (neighborhood_id=? OR neighborhood_id IS NULL) ORDER BY id DESC",
-                           now, player["neighborhood_id"]):
+                           " AND (neighborhood_id=? OR neighborhood_id IS NULL OR id IN (SELECT value FROM json_each(?)))"
+                           " ORDER BY id DESC", now, player["neighborhood_id"], json.dumps(cases)):
         member = store.one("SELECT 1 FROM event_members WHERE event_id=? AND player_id=?",
                            event["id"], player["id"])
         voted = store.one("SELECT 1 FROM votes WHERE event_id=? AND voter_id=?", event["id"], player["id"])
         if event["state"] == "choice" and not member:
             continue
         text, buttons = app._view(event["id"])
-        rows = [[button for button in row if not (voted and button["data"].startswith("vote:"))]
+        rows = [[button for button in row if not (voted and button["data"].startswith(("vote:", "accuse:")))]
                 for row in plain_buttons(buttons)]
         shown.append({"id": event["id"], "kind": event["kind"], "text": text, "voted": bool(voted),
                       "left": round(event["ends_at"] - now), "buttons": [row for row in rows if row]})
@@ -186,9 +194,15 @@ def _news(store, now):
         "SELECT a.*, p.nickname, n.name AS hood FROM actions a JOIN players p ON p.id=a.player_id"
         " JOIN neighborhoods n ON n.id=p.neighborhood_id"
         " WHERE a.hidden=0 AND p.banned=0 ORDER BY a.id DESC LIMIT ?", NEWS)
-    return [{"id": row["id"], "who": None if row["kind"] == "heist" else row["nickname"],
-             "hood": row["hood"], "kind": row["kind"], "ok": bool(row["success"]), "coins": row["delta"],
-             "story": row["story"], "ago": max(0, round(now - row["created_at"]))} for row in rows]
+    masked = whodunit.masked(store)
+
+    def told(row):
+        if row["id"] in masked:  # nobody knows who did it
+            title, hood = masked[row["id"]]
+            return {"who": None, "hood": hood, "story": texts.masked_story(title)}
+        return {"who": None if row["kind"] == "heist" else row["nickname"], "hood": row["hood"], "story": row["story"]}
+    return [{"id": row["id"], **told(row), "kind": row["kind"], "ok": bool(row["success"]), "coins": row["delta"],
+             "ago": max(0, round(now - row["created_at"]))} for row in rows]
 
 
 def _hoods(store, player, now):

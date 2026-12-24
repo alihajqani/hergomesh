@@ -11,7 +11,7 @@ import time
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import body, freetext, jail, offices, opening, operations, world
+from hergomesh.game import body, freetext, jail, officer, offices, opening, operations, world
 from hergomesh.game.errors import Refused, check_free
 
 log = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ class Screens:
                 await self._send(tap.chat_id, texts.REFUSED[refused.code], ((Button(texts.BUTTON_CARD, "card"),),))
                 return
             jailed = self.store.player(player_id)["jail_until"] > self.clock()
-            await self._show_card(tap.chat_id, None, self._job(player_id), note,
+            await self._show_card(tap.chat_id, None, self._job(player_id), self._with_officer(player_id, note),
                                   self._escape_rows(player_id) if jailed else ())
         return Popup(after=roll())
 
@@ -335,7 +335,8 @@ class Screens:
             if reply.move in ("scout", "train") and reply.status == "stepped":
                 self._daily_progress(player_id, reply.move)
         jailed = self.store.player(player_id)["jail_until"] > self.clock()
-        await self._show_card(tg_id, None, self._job(player_id), "\n\n".join(map(texts.reply_note, done)),
+        note = self._with_officer(player_id, "\n\n".join(map(texts.reply_note, done)))
+        await self._show_card(tg_id, None, self._job(player_id), note,
                               self._escape_rows(player_id) if jailed else ())
 
     async def _knock(self, tg_id, player_id, result, plan):
@@ -397,7 +398,11 @@ class Screens:
         """The text and the buttons of a result."""
         text = texts.flee_result(result) if fleeing else texts.operation_result(result)
         if result.chase:
-            return text, self._chase_rows()
+            about = officer.about(self.store, player_id, self.clock())
+            return f"{text}\n{texts.officer_chase(about)}", self._chase_rows()
+        if result.case:
+            text = f"{text}\n\n{texts.case_opened(self.store.event(result.case)['ends_at'])}"
+        text = self._with_officer(player_id, text)
         back = () if result.success else ((Button(texts.BUTTON_CARD, "card"),),)
         return text, (*self._escape_rows(player_id), *back, *self._story_buttons(player_id, result.action_id))
 
@@ -490,5 +495,6 @@ class Screens:
                                ((Button(texts.BUTTON_AGAIN, "jobs"),),))
         else:
             jailed = reply.step is not None and reply.step.jailed
-            await self._show_card(tg_id, message_id, self._job(player_id), texts.reply_note(reply),
+            await self._show_card(tg_id, message_id, self._job(player_id),
+                                  self._with_officer(player_id, texts.reply_note(reply)),
                                   self._escape_rows(player_id) if jailed else ())
