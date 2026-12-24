@@ -165,7 +165,8 @@ def _apply(store, player_id, target_id, verdict, now, rng, dice=None):
 
 
 def _is_first_plan(store, player_id) -> bool:
-    return not store.one("SELECT 1 FROM actions WHERE player_id=? AND kind!='heist'", player_id)
+    """The first job for the city. Robbing a player has no beginner's luck, and does not use it up."""
+    return not store.one("SELECT 1 FROM actions WHERE player_id=? AND kind!='heist' AND target_id IS NULL", player_id)
 
 
 def _pay(store, outcome, player, target_id, reward, kind, now):

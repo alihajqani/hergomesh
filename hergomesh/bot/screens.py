@@ -11,7 +11,7 @@ import time
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import body, freetext, jail, operations, world
+from hergomesh.game import body, freetext, jail, opening, operations, world
 from hergomesh.game.errors import Refused, check_free
 
 log = logging.getLogger(__name__)
@@ -65,6 +65,9 @@ class Screens:
             " (SELECT scene_id FROM jobs WHERE player_id=? AND won=1 AND ends_at>?) ORDER BY id",
             player_id, self.clock() - operations.REST_SECONDS)
         groups = [[row["id"] for row in rows if row["tier"] in tiers] for tiers in OFFERS]
+        promised = opening.next_scene(self.store, player_id)
+        if promised:
+            groups[0] = [promised]
         return [(scene_id, world.card(self.store, scene_id))
                 for scene_id in (self.names.choice(group) for group in groups if group)]
 
@@ -92,7 +95,7 @@ class Screens:
                           {t["id"]: t["name"] for t in self.store.all("SELECT id, name FROM things")},
                           player["coins"], self.store.energy(player["id"], self.clock()))
         await self._finish(tg_id, message_id, f"{note}\n\n{text}" if note else text, (
-            *rows,
+            *(row for row in rows if row[0].data != "card"),  # this is the card
             (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),
             (Button(texts.BUTTON_SHOP, "shop"), Button(texts.BUTTON_GO, "go")),
             (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))))
@@ -106,15 +109,16 @@ class Screens:
             raise Refused("no_job")
         return job
 
-    def _card_after(self, tap, note="", jailed=False):
-        """Show the card in the message that was tapped."""
-        rows = self._escape_rows(tap.player["id"]) if jailed else ()
+    def _card_after(self, tap, note=""):
+        """Show the card in the message that was tapped, in jail with the ways out of it."""
         return Popup(after=self._show_card(tap.chat_id, tap.message_id, self._job(tap.player["id"]),
-                                           note, rows))
+                                           note, self._escape_rows(tap.player["id"])))
 
     async def _on_scene(self, tap, scene_id):
+        first = not self.store.one("SELECT 1 FROM jobs WHERE player_id=?", tap.player["id"])
         operations.start(self.store, tap.player["id"], scene_id, self.clock())
-        return self._card_after(tap)
+        jailed = tap.player["jail_until"] > self.clock()
+        return self._card_after(tap, texts.CELL_CARD if jailed else texts.FIRST_CARD if first else "")
 
     async def _on_card(self, tap):
         return self._card_after(tap)
@@ -163,6 +167,11 @@ class Screens:
 
     # ---- the cell
 
+    def _plan_rows(self, player_id):
+        """A prisoner can always look at a card: the open one, or a new one."""
+        job = operations.current(self.store, player_id, self.clock())
+        return ((Button(texts.BUTTON_CARD, "card") if job else Button(texts.BUTTON_CELL_PLAN, "cell:plan"),),)
+
     def _cell_rows(self, player_id):
         """What a prisoner can still do in this stay."""
         now = self.clock()
@@ -179,6 +188,12 @@ class Screens:
         elif what == "train":
             text = texts.cell_train(jail.train(self.store, player_id, now))
             self._daily_progress(player_id, "train")
+        elif what == "plan":
+            if tap.player["jail_until"] <= now:
+                raise Refused("free")
+            offers = self._offered_scenes(player_id)
+            return Popup(after=self._reply(tap.chat_id, f"{texts.CELL_PLAN}\n\n{texts.scenes(offers)}",
+                                           self._scene_rows(offers)))
         else:
             return texts.BAD_BUTTON
         return Popup(after=self._reply(tap.chat_id, text, self._escape_rows(player_id)))

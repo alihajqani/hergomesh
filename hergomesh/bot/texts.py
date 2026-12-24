@@ -5,9 +5,11 @@ import math
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
+from hergomesh.game.opening import PAY as OPENING_PAY
 from hergomesh.game.world import COSTS, TIERS
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
-                                  CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, fa, chain_bonus, needed, normalize, odds)
+                                  CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, fa, chain_bonus,
+                                  needed, normalize, odds)
 
 NUMBERED_NICKNAME = "بازیکن {}"
 ROLE_NAMES = {"driver": "راننده", "hacker": "هکر", "lookout": "کشیک"}
@@ -32,6 +34,7 @@ REFUSED = {
     "no_coins": "سکه‌ت کافی نیست.",
     "not_jailed": "تو زندان نیست.",
     "free": "تو که زندان نیستی!",
+    "opening_done": "ماجرای کیف تموم شده! بقیه‌ی کارها تو «🎲 بریم خلاف»ه.",
     "escape_used": "این بار شانست رو امتحان کردی. نگهبان‌ها چهارچشمی می‌پانت.",
     "not_victim": "فقط خود قربانی می‌تونه شکایت کنه.",
     "already_today": "این آدم امروز یه بار محاکمه شده.",
@@ -264,6 +267,47 @@ def welcome(nickname):
             "برای شروع «بریم خلاف» رو بزن؛ یه کار انتخاب کن و نقشه‌ت رو اجرا کن.\n"
             "⚠️ فقط داستان خیالی؛ هدف واقعی یا اطلاعات شخصی ممنوع.\n"
             "راهنمای کوتاه: /help")
+
+
+def arrival(nickname):
+    return (f"به شهر هرج‌ومرج خوش اومدی 🏙\nاسمت تو شهر: {nickname}\n"
+            "⚠️ اینجا همه‌چی داستانه؛ هدف واقعی یا اطلاعات شخصی ممنوع.\nراهنمای کوتاه: /help")
+
+
+OPENING = ("🚌 داری از اتوبوس پیاده می‌شی که می‌بینی رو صندلی بغلی یه کیف جا مونده و توش یه چیزی تیک‌تاک می‌کنه.\n"
+           "یه آقای کت‌وشلواری از ته خیابون داره می‌دوه سمتت.\n\n"
+           "چی‌کار می‌کنی؟ یکی رو بزن، یا هر کاری تو سرته همین‌جا بنویس.")
+OPENING_BUTTONS = (("run", "🏃 با کیف در می‌رم"), ("mine", "🎭 می‌گم مال خودمه"), ("write", "✍️ یه فکر دیگه دارم"))
+OPENING_ASK = "بنویس با کیف و آقای کت‌وشلواری چی‌کار می‌کنی. هرچی باشه! مثلاً: کیف رو می‌ذارم رو سرم و خودم رو می‌زنم به خواب."
+OPENING_ENDS = {
+    "run": ("کیف رو زدی زیر بغل و پیچیدی تو بازار. آقای کت‌وشلواری تا سر کوچه دوید و وایساد که بند کفشش رو ببنده. "
+            "کفشش بند نداشت."),
+    "mine": ("گفتی «این کیف بابامه.» آقای کت‌وشلواری نفس‌نفس‌زنون پرسید «توش چیه؟» گفتی «تیک‌تاک.» "
+             "یه کم فکر کرد، معذرت خواست و سوار همون اتوبوس شد."),
+    "write": ("درست همون کاری رو کردی که تو سرت بود. آقای کت‌وشلواری وسط خیابون وایساد، سرش رو خاروند و "
+              "یادش رفت دنبال کی می‌دوید."),
+}
+OPENING_REJECTED = "این یکی با قانون‌های شهر جور نیست. یه جور دیگه بنویس، یا یکی از این‌ها رو بزن:"
+OPENING_KEPT = "خلاصه تو اون شلوغی کیف رو زدی زیر بغل و رفتی. آقای کت‌وشلواری هم گمت کرد."
+OPENING_LEFT = "👜 کیف رو فعلاً ول کردی و رفتی سراغ کار خودت."
+WEDDING = ("🍗 امشب تو تالار ته خیابون عروسیه و شامش مفصله. کسی تو رو نمی‌شناسه، ولی با این کت‌وشلوار "
+           "دربون هم جلوت بلند می‌شه.")
+BUTTON_WEDDING = "🍗 بریم شام عروسی"
+FIRST_CARD = ("👇 این کارت اولین عملیاتته. هر خط یه مانعه و ✅ یعنی راهش رو داری.\n"
+              "برای بقیه «🔍 شناسایی» رو بزن، یا فقط بنویس چی‌کار می‌کنی. آخرش «🎬 اجرای نقشه».")
+
+
+def opening_end(story, wedding):
+    lines = [story, "", f"⏰ چیزی که تیک‌تاک می‌کرد یه ساعت طلایی بود. سر چهارراه آبش کردی: +{fa(OPENING_PAY)} سکه.",
+             "👔 یه کت‌وشلوار گرون هم تو کیف بود؛ آقاهه یدکش رو هم با خودش می‌برد. اون هم مال تو."]
+    return "\n".join([*lines, "", WEDDING] if wedding else lines)
+
+
+def rob_odds(coins):
+    chance, most = ODDS[ROB_DIFFICULTY]
+    need = needed(chance)
+    return (f"🥷 جیب‌بری: جمع دو تاس {fa(need)} یا بیشتر ({fa(odds(need))}٪). اگه بگیره "
+            f"{fa(min(most, int(coins * TARGET_SHARE)))} سکه مال تو؛ اگه نه، شاید بری زندان.")
 
 
 def group_intro(name):
@@ -524,6 +568,10 @@ BUTTON_EARLY = "🎬 همینو اجرا کن"
 BUTTON_ALL = "✅ همه‌ش رو انجام بده"
 BUTTON_CELL_TALK = "🤫 گپ با هم‌سلولی"
 BUTTON_CELL_TRAIN = "💪 شنا رفتن تو سلول"
+BUTTON_CELL_PLAN = "🧠 نقشه کشیدن تو سلول"
+CELL_CARD = "🚔 تا آزاد نشی نمی‌تونی قدمی برداری، ولی این کار دیگه مال توئه. فکر کن از هر مانع چطور رد می‌شی."
+CELL_PLAN = ("🧠 تو سلول وقت زیاده. یه کار بردار، مانع‌هاش رو ببین و نقشه‌ش رو بکش؛ شاید هم‌سلولیت هم یه چیزی "
+             "ازش بدونه. اجراش می‌مونه برای بیرون.")
 
 HIDDEN_LEFT = "👀 حس می‌کنی یه مانع دیگه هم هست که هنوز ندیدیش. شناسایی کن."
 TICK_MEANS = "✅ یعنی راهش رو داری؛ موقع اجرا باید تو نقشه‌ت ازش اسم ببری."

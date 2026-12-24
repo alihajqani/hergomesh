@@ -114,7 +114,11 @@ Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
 
 **A message after a loss (added on 2026-12-23).** When the model answers, somebody from the story writes to the player some seconds later and opens a new way past the obstacle that broke the plan: a secret, in this job only, at most two for one job. **(call)** The proposal also allowed a helper; a secret is enough, and adds nothing to the shared city.
 
-**Jail (added on 2026-12-23).** Once in each stay a prisoner may hear one thing about the open job from a cellmate, or train strength. Both are free.
+**Jail (added on 2026-12-23).** Once in each stay a prisoner may hear one thing about the open job from a cellmate, or train strength. Both are free. A prisoner can always open a card and look at it (added on 2026-12-24), but takes no step before being free. A message to a prisoner never comes without a button.
+
+**The first minute (added on 2026-12-24).** The first tester who came alone lost twice, sat in jail twice and left after four minutes, without seeing an operation. So a new player now lands in the middle of a story: a ticking bag on a bus and a man in a suit who runs after it. Two answers are ready and need no model; an answer of their own is told by the model, or by a ready text without one. This first job always works, costs nothing and pays 100 coins once. The bag also holds an expensive suit, which solves the first obstacle of a small operation, and its button stands under the story. A row in `openings` keeps the state, so the story waits through a restart. A text with another goal goes to that goal. Who has played before does not see it.
+
+**Beginner's luck** is for the first job for the city. Robbing a player neither has it nor uses it up, and the chance of a robbery stands on the player's card before the button is pressed.
 
 A player has one open job. It is dropped after 7 days without a step (training counts, so that days in the gym do not end it), or by a button. After a lost operation the job stays open with everything the player found, so they can prepare better and try again. **(call)** The same scene can be won once a week by the same player. **(call)**
 

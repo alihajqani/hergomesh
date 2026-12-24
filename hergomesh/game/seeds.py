@@ -272,3 +272,6 @@ SCENES = (
          ("!?سگ‌های بیرون دیوار", ["tool:استخون آبدار", "tool:دوربین شکاری", "skill:نفس:3"]),
          ("دعوای حیاط زندان با گنده‌لات بند", ["skill:فن رزمی:4", "skill:زور:4"])]},
 )
+
+# what a new player finds in the bag, and the scene that it opens
+OPENING = ("کت‌وشلوار گرون", "شام مجانی تو عروسی غریبه‌ها")

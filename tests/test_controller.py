@@ -769,13 +769,16 @@ def test_a_newcomer_from_the_group_button_gets_a_quick_start_first():
     event = town.heist()
     town.tap(11, f"join:{event}:driver")
     town.dm(11, "/start plan")
-    rules, jobs = town.sent[-2:]
-    assert rules.text == words.welcome(town.player(11)["nickname"])
-    assert len(rules.text) < 250 and "/help" in rules.text
-    assert any(d.startswith("job:") for d in town.buttons(jobs))
+    rules, story = town.sent[-2:]
+    assert rules.text == words.arrival(town.player(11)["nickname"])
+    assert len(rules.text) < 250 and "/help" in rules.text and story.text == words.OPENING
+    town.tap(11, "open:run", chat=11)
+    town.tap(11, next(d for d in town.buttons(town.sent[-1]) if d.startswith("scene:")), chat=11)
+    town.tap(11, "drop", chat=11)
     before = len(town.sent)
     town.dm(11, "/start plan")
-    assert rules.text not in texts(town.sent[before:])
+    [jobs] = town.sent[before:]
+    assert any(d.startswith("job:") for d in town.buttons(jobs))
 
 
 def test_repeated_commands_do_not_flood_the_group():
@@ -834,14 +837,16 @@ def test_open_trials_and_city_events_move_with_an_upgraded_group():
 
 
 @pytest.mark.parametrize("text", ["سلام", "سلام!", "چیکار باید بکنم؟", "چی‌کار کنم", "نمی‌دونم چی بنویسم"])
-def test_a_lost_newcomer_gets_the_rules_and_jobs_at_once_without_the_model(text):
+def test_a_lost_newcomer_gets_the_rules_and_the_story_at_once_without_the_model(text):
     town = Town()
     town.dm(1, text)
     nickname = town.store.player_by_tg(1)["nickname"]
-    assert town.sent[0].text == words.welcome(nickname)
+    assert [m.text for m in town.sent] == [words.arrival(nickname), words.OPENING]
     assert town.sent[1].buttons and town.referee.asked == []
+    town.tap(1, "open:run", chat=1)
+    before = len(town.sent)
     town.dm(1, text)
-    assert town.sent[2].text == words.HELP and town.referee.asked == []
+    assert town.sent[before].text == words.HELP and town.referee.asked == []
 
 
 def test_a_victim_without_a_neighborhood_is_not_offered_the_court():

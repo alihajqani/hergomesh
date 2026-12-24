@@ -264,7 +264,7 @@ def test_a_whole_operation_by_text():
     town = Town()
     town.dm(ME, "/start")
     town.store.run("UPDATE players SET coins=5000")
-    answer(town, {"goal": True, "scene": scene_id(town.store)})
+    answer(town, {"other": True}, {"goal": True, "scene": scene_id(town.store)})
     town.dm(ME, "می‌خوام بانک رو بزنم")
     assert BANK in town.sent[-1].text
     answer(town, {"move": "buy", "thing": {"type": "tool", "name": "موتور"}, **ENDS})

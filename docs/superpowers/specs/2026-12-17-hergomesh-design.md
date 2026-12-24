@@ -149,7 +149,7 @@ Group commands: `/heist` (start one now), `/top`, `/here` (make this group your 
 - A 20 doubles a reward from the city, but takes no more from a player. A 1 always ends in jail (or in hospital after an attack).
 
 - Against a player: the reward comes from the target, at most 20% of their coins, and once per target per day.
-- First plan of a player, when it has no target: always works. If the dice said no, it pays at most 250 coins, so that new accounts are not free treasure.
+- First plan of a player for the city (robbing a player does not count): always works. If the dice said no, it pays at most 250 coins, so that new accounts are not free treasure.
 - Failed plan: 40% chance of 30 minutes in jail. A failed attack means 30 minutes in hospital instead.
 - Escape: one try for each time in jail, by button. A roll of 12 or more means freedom; less adds 10 minutes.
 - In jail or hospital: no plans and no heists. Voting is still allowed.

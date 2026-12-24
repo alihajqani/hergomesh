@@ -124,6 +124,7 @@ async def goal(store, referee, player_id, text, clock, rng) -> Reply:
         return _rejected(store, player_id, 0 if paid else operations.STEP_COST, now)
     if "reply" in data:
         return Reply("chat", data["reply"])
+    check_free(store.player(player_id), now)  # a button may have led to jail meanwhile
     if "card" in data:  # the model may have missed that this scene exists
         same = store.one("SELECT id FROM scenes WHERE key=? AND hidden=0", world.key(data["card"]["title"]))
         if same:

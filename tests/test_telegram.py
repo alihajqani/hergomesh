@@ -149,7 +149,7 @@ class Chatroom:
 def test_private_start_greets_the_player_by_nickname():
     room = Chatroom()
     room.message(7, "/start")
-    [sent] = room.telegram.of(SendMessage)
+    sent, _ = room.telegram.of(SendMessage)
     assert sent.chat_id == 7 and room.store.player_by_tg(7)["nickname"] in sent.text
     assert "Real Name" not in sent.text and not isinstance(sent.parse_mode, str)
 
@@ -167,7 +167,7 @@ def test_private_plan_edits_the_waiting_message_and_offers_buttons():
 def test_the_menu_keys_stay_under_the_text_box():
     room = Chatroom()
     room.message(7, "/start")
-    [sent] = room.telegram.of(SendMessage)
+    sent, _ = room.telegram.of(SendMessage)
     assert isinstance(sent.reply_markup, ReplyKeyboardMarkup) and sent.reply_markup.is_persistent
     assert sent.reply_markup.keyboard[0][0].text == texts.KEY_JOBS
 

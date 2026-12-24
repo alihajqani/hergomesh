@@ -122,6 +122,16 @@ DOOR_PROMPT = _RULES + """
 - secret: همون راه تو یه جمله‌ی کوتاه و مشخص، مثل یه ساعت، یه عادت یا یه ضعف، که بازیکن بتونه تو نقشه‌ی بعدیش ازش استفاده کنه: «سرهنگ هر شب ساعت ده سروان رو می‌فرسته دنبال شام». تکرار known نباشه.
 شکل جواب: {"allowed": true, "from": "...", "message": "...", "secret": "..."}"""
 
+OPENING_PROMPT = _RULES + """
+
+بازیکن همین الان رسیده به شهر و این اولین ماجراشه. scene چیزیه که خونده و answer کاری که نوشته می‌کنه.
+story ادامه‌ی همون صحنه‌ست: دو یا سه جمله‌ی کوتاه و بامزه، رو به خود بازیکن («دویدی»، «گفتی»)، بدون اسم مستعار.
+- از همون کاری که نوشته شروع کن. این بار کارش می‌گیره: آخرش کیف دست خودشه و آقای کت‌وشلواری دستش بهش نرسیده.
+- اگه می‌خواد کیف رو پس بده یا ولش کنه، یه اتفاق کوچیک بیفته که کیف باز بمونه رو دستش.
+- اگه answer اصلاً جواب این صحنه نیست و بازیکن یه هدف دیگه برای خودش نوشته («می‌خوام بانک بزنم»)، فقط {"allowed": true, "other": true} برگردون. هر کاری که به کیف، آقاهه، اتوبوس یا در رفتن بخوره جواب همین صحنه‌ست.
+- نگو تو کیف چیه و بازش هم نکن؛ بازی خودش بعد از تو می‌گه. سکه هم نیار.
+شکل جواب: {"allowed": true, "story": "..."}"""
+
 _AWAY = ("{actor} پیچید تو کوچه‌پس‌کوچه‌ها و پلیس گمش کرد.",
          "{actor} قاطی جمعیت بازار شد و دیگه کسی ندیدش.",
          "تا پلیس سر خیابون برسه، {actor} دو تا محله اون‌ورتر بود.")
@@ -310,6 +320,18 @@ def parse_final(plan):
         tale = _tale(data)
         return {"allowed": True, "uses": uses, "ideas": ideas, "tale": tale, **({} if tale else _endings(data))}
     return parse
+
+
+def parse_opening(content) -> dict:
+    data = read_json(content)
+    if not data["allowed"]:
+        return REFUSED
+    if data.get("other") is True:
+        return {"allowed": True, "story": None}
+    story = _ending(data, "story")
+    if not world.key(story):
+        raise ValueError("no story")
+    return {"allowed": True, "story": story}
 
 
 def parse_door(content) -> dict:

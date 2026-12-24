@@ -10,10 +10,11 @@ import random
 import time
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import screens, texts
+from hergomesh.bot import arrival, screens, texts
+from hergomesh.bot.arrival import Arrival
 from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
-from hergomesh.game import body, city, court, freetext, heist, missions, operations, plans, world
+from hergomesh.game import body, city, court, freetext, heist, missions, opening, operations, plans, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -36,10 +37,10 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "heist": (), "top": (), "here": (), "escape": (),
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
-           "help": (str,), **screens.BUTTONS}
+           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
-               *screens.BUTTONS}
+               *screens.BUTTONS, *arrival.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -48,7 +49,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens):
+class App(Screens, Arrival):
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
                  link=None):
@@ -250,9 +251,11 @@ class App(Screens):
 
     def _escape_rows(self, player_id):
         """What is left to do in jail: the way out, while this player still has a try, and the cell."""
+        if self.store.player(player_id)["jail_until"] <= self.clock():
+            return ()
         out = ((Button(texts.BUTTON_ESCAPE, "escape"),),)
         return (*(out if plans.may_escape(self.store, player_id, self.clock()) else ()),
-                *self._cell_rows(player_id))
+                *self._cell_rows(player_id), *self._plan_rows(player_id))
 
     def _group_menu(self):
         return (self._again_row(),
@@ -325,11 +328,20 @@ class App(Screens):
             return
         if not text.lstrip().startswith("/"):
             command, arg = "/plan", text.strip()
+            if (opening.pending(self.store, player["id"]) and "#" not in arg
+                    and not operations.current(self.store, player["id"], self.clock())):
+                if texts.is_lost(arg):
+                    await self._show_opening(tg_id, player, greet=False)
+                else:
+                    await self._opening_text(tg_id, player, arg)
+                return
         if command in ("/plan", "/go"):
             if not arg:
                 await self._offer_jobs(tg_id, player)
             elif texts.is_lost(arg) and not operations.current(self.store, player["id"], self.clock()):
-                await self._reply(tg_id, texts.welcome(player["nickname"]) if is_new else texts.HELP)
+                if is_new and await self._show_opening(tg_id, player):
+                    return
+                await self._reply(tg_id, texts.HELP)
                 await self._offer_jobs(tg_id, player)
             elif "#" in arg and command == "/plan" and not self._in_chase(player["id"]):
                 # something against another player
@@ -338,6 +350,12 @@ class App(Screens):
                 await self._free_text(tg_id, player, arg, final=command == "/go")
             return
         if command == "/start":
+            if await self._show_opening(tg_id, player):
+                return
+            scene_id = opening.next_scene(self.store, player["id"])
+            if scene_id:  # the way to the first operation may have been lost
+                await self._reply(tg_id, texts.WEDDING, ((Button(texts.BUTTON_WEDDING, f"scene:{scene_id}"),),))
+                return
             if arg != "plan" or not player["dm"]:  # the rules come first, once
                 await self._reply(tg_id, texts.welcome(player["nickname"]))
             if arg == "plan":  # from the button in a group
@@ -751,7 +769,7 @@ class App(Screens):
             await self._send(tg_id, texts.REFUSED[refused.code])
             return
         await self._send(tg_id, texts.escaped(rolled, need, free),
-                         ((Button(texts.BUTTON_AGAIN, "jobs"),),) if free else self._cell_rows(player_id))
+                         ((Button(texts.BUTTON_AGAIN, "jobs"),),) if free else self._escape_rows(player_id))
 
     async def _on_jobs(self, tap):
         return Popup(after=self._offer_jobs(tap.chat_id, tap.player))
@@ -783,6 +801,8 @@ class App(Screens):
         if person["jail_until"] > now:
             rows.append((Button(texts.BUTTON_BAIL.format(fa(BAIL_COST)), f"bail:{player_id}"),))
         card = texts.person(person, texts.TITLES.get(news.title(person)), now)
+        if person["protected_until"] <= now:
+            card += f"\n\n{texts.rob_odds(person['coins'])}"
         return Popup(after=self._reply(tap.chat_id, card, rows))
 
     async def _on_rob(self, tap, player_id):

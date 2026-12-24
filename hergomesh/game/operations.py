@@ -149,7 +149,9 @@ def _open(store, player_id, now) -> Job:
 
 
 def may_start(store, player_id, scene_id, now):
-    check_free(store.player(player_id), now)
+    player = store.player(player_id)
+    if player["banned"] or player["jail_until"] <= now:  # a prisoner may look at a card and make plans
+        check_free(player, now)
     if current(store, player_id, now):
         raise Refused("job_open")
     scene = world.scene(store, scene_id)
