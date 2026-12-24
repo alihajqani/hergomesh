@@ -6,7 +6,10 @@ from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAIN
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
+from hergomesh.game.fights import ANSWER_SECONDS, COST as FIGHT_COST, MOST_COINS, PURSUIT_COST, STEP, STUDY_COST, WEAK, WRITTEN
 from hergomesh.game.offices import GUARD_SECONDS, PAY as OFFICE_PAY, PRICE as OFFICE_PRICE
+from hergomesh.game.seeds import FIGHTS
+from hergomesh.game.watch import ARMS
 from hergomesh.game.world import COSTS, reward, trained as only_training
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
                                   CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, fa, chain_bonus,
@@ -31,6 +34,19 @@ REFUSED = {
     "unknown_target": "همچین اسمی تو شهر نداریم.",
     "target_protected": "این تازه‌وارده و فعلاً امنه.",
     "target_repeat": "امروز یه بار سراغش رفتی. بذار برای فردا.",
+    "target_full": "امروز سه نفر سراغش رفتن. بذار یه نفسی بکشه.",
+    "target_away": "الان سر جاش نیست که باهاش درگیر بشی. فقط خونه‌ش دم دسته.",
+    "target_in_fight": "همین الان یکی دیگه یقه‌ش رو گرفته. چند دقیقه‌ی دیگه بیا.",
+    "in_fight": "یه درگیری نیمه‌تموم داری. اول تکلیف همون معلوم بشه.",
+    "unknown_fight": "همچین حمله‌ای نداریم.",
+    "fight_late": "دیگه دیر شده؛ این ماجرا تموم شده.",
+    "chase_over": "دیگه بهش نمی‌رسی. رفت.",
+    "in_court": "پرونده‌ش رفته دادگاه. بذار قاضی کارش رو بکنه.",
+    "got_back": "خودت گرفتیش و پولت رو پس گرفتی. دیگه شکایتی نمونده.",
+    "weak_known": "ضعفش رو که می‌دونی! وقتشه ازش استفاده کنی.",
+    "watch_full": "نگهبانت فقط دو تا دست داره. اول یکی رو ازش بگیر.",
+    "interrupted": "وسط کار یه چیزی جور نشد و حمله نصفه موند. انرژیت برگشت.",
+    "friend_out": "دیگه تو زندان نیست! این کار رو ول کن و برو سراغ یکی دیگه.",
     "too_small": "حداقل جایزه ۱۰۰ سکه‌ست.",
     "no_coins": "سکه‌ت کافی نیست.",
     "not_jailed": "تو زندان نیست.",
@@ -94,7 +110,7 @@ HELP = """🎮 بازی خیلی ساده‌ست:
 
 HELP_SECTIONS = {
     "operation": "🎲 عملیات: از «بریم خلاف» یه کار انتخاب کن یا هدفت رو با متن آزاد بنویس. وقتی کارت کار باز شد، هر پیام قدم بعدیته؛ شناسایی، تمرین و خرید هم دکمه دارن. آخرش نقشه رو اجرا کن. آمادگی بیشتر شانس رو بالا می‌بره.",
-    "people": "👥 آدم‌های شهر: بازیکن‌ها رو ببین، جایزه روی سرشون بذار یا دوست زندانی رو آزاد کن. برای هدف‌گرفتن بازیکن از پیوی استفاده کن؛ تازه‌واردها موقتاً امنن.",
+    "people": "👥 آدم‌های شهر: بازیکن‌ها رو ببین، جایزه روی سرشون بذار یا دوست زندانی رو آزاد کن. با «⚔️ برو سراغش» دعوا، دزدی، کلک یا شوخی راه بنداز، یا بنویس «#اسم» و نقشه‌ت رو. طرف ده دقیقه وقت داره جواب بده. اگه یکی اومد سراغ خودت، با دکمه یا با نوشتن جوابش رو بده؛ نباشی، نگهبانت («🪪 وضعیتم») جواب می‌ده. تازه‌واردها موقتاً امنن.",
     "group": "🏘 گروه و محله: بات رو به گروه اضافه کن و دکمه‌ی سرقت گروهی رو بزن. برای شروع سرقت حداقل سه نفر لازمه؛ مراقب خیانت باشین!",
     "rules": RULES,
 }
@@ -557,6 +573,7 @@ def stats(numbers):
         f"برگشت بعد از یک هفته: {share(numbers['next_week'])}",
         f"🏘 محله‌های فعال در ۷ روز: {fa(numbers['neighborhoods'])}",
         f"گروه‌هایی که بات رو برداشتن: {fa(numbers['removed'])}",
+        f"حمله‌هایی که جواب زنده گرفتن: {share(numbers['answered'])}",
         f"میانه‌ی اعضای هر سرقت: {fa(numbers['crew'])}",
         f"نقشه‌ها به تفکیک لایه‌ی داور: {layers or 'هنوز نقشه‌ای نیست'}",
         f"گزارش به ازای هر ۱۰۰ خبر: {fa(numbers['reports'])}",
@@ -659,7 +676,8 @@ def card(job, claims, have, names, coins, energy, hood=""):
     scene = job.card
     lines = [f"{_STARS * scene['tier']} {scene['title']}", scene["line"],
              *([_place(hood, scene)] if hood else []),
-             f"💰 {fa(reward(scene))} سکه", "", "مانع‌ها:"]
+             FREE_PRIZE.format(scene["frees"]["name"]) if scene.get("frees") else f"💰 {fa(reward(scene))} سکه",
+             "", "مانع‌ها:"]
     if scene.get("who"):
         lines.insert(2, f"👤 {scene['who']['name']}، {scene['who']['role']}")
     hints = {}
@@ -895,12 +913,12 @@ def operation_result(result):
     sign = "😬 " if result.near else "✅ " if result.success else "❌ "
     lines = [_dice(result), "", sign + _rest(result), ""]
     if result.near:
-        lines += [f"نقشه‌ت فقط یه امتیاز کم آورد و پلیس بو برد! ولی کیسه با {fa(result.reward)} سکه دستته.",
+        lines += [f"نقشه‌ت فقط یه امتیاز کم آورد و پلیس بو برد! ولی {_carried(result.reward)}.",
                   "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
     elif result.chase:
         left = (result.marks[result.broke] if result.broke is not None else
                 next(mark for mark in result.marks if mark.state != "solved")).name
-        lines += [f"💰 کیسه با {fa(result.reward)} سکه دستته، ولی از پس این برنیومدی: {left}.",
+        lines += [f"💰 {_carried(result.reward)}، ولی از پس این برنیومدی: {left}.",
                   "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
     elif result.success:
         lines.append(_paid(result))
@@ -1018,13 +1036,20 @@ def place_button(hood, pay, holder):
     return f"{hood}، {fa(pay)} سکه" + (f"، دست {holder}" if holder else "")
 
 
+def _carried(reward):
+    """What the player has, with the police behind."""
+    return f"کیسه با {fa(reward)} سکه دستته" if reward else "رفیقت کنارته"
+
+
 def _paid(result):
+    if result.freed:
+        return (FREED if result.freed["free"] else FREED_LATE).format(result.freed["name"])
     return coins_line(result.delta, 0, result.links, chain_bonus(result.links))
 
 
 def chase(job, now):
     minutes = max(1, math.ceil((job.ends_at - now) / 60))
-    return (f"🚨 پلیس دنبالته و {fa(job.chase['reward'])} سکه دستته!\n"
+    return (f"🚨 پلیس دنبالته و {_carried(job.chase['reward'])}!\n"
             f"{fa(minutes)} دقیقه وقت داری بنویسی چطور در می‌ری، یا فقط بدو.")
 
 
@@ -1034,7 +1059,7 @@ def flee_rolling(result):
 
 def flee_result(result):
     lines = [_dice(result), "", ("🚨 " if result.caught else "✅ ") + _rest(result), ""]
-    if result.caught:
+    if result.caught and result.reward:
         lines.append("نصف پول رو پلیس برداشت.")
     lines.append(_paid(result))
     if result.bonus:
@@ -1067,3 +1092,165 @@ def owner_scenes(rows):
 
 def operation_stats(started, won):
     return f"🎬 عملیات شروع‌شده: {fa(started)}، موفق: {fa(won)}"
+
+
+# ---- a player against a player
+
+BUTTON_FIGHT = "⚔️ برو سراغش"
+BUTTON_STUDY = "🔍 ضعفش رو پیدا کن"
+BUTTON_PURSUE = f"🏃 برو دنبالش ({fa(PURSUIT_COST)} انرژی)"
+BUTTON_FREE = "🪓 فراریش بده"
+BUTTON_WATCH = "🛡 نگهبانت"
+BUTTON_QUIET = {False: "🔕 مزاحمم نشو", True: "🔔 دوباره خبرم کن"}
+ENERGY_BACK = "انرژیت برگشت."
+FACED = "⚔️ خب، ببینیم چی می‌شه..."
+ANSWER_REJECTED = "داور این جواب رو قبول نکرد و هنوز وقت داری. یه جور دیگه بنویس، یا یکی از این‌ها رو بزن:"
+FREE_CARD = "⏳ زندان نیم‌ساعته، پس بجنب! اگه زودتر آزاد بشه، این کار هم تمومه."
+FREE_PRIZE = "🔓 جایزه: آزادی {}"
+FREED = "🔓 {} رو فراری دادی! یکی بهت بدهکاره."
+FREED_LATE = "🔓 تا تو برسی، {} خودش آزاد شده بود. ولی نیتت رو همه دیدن."
+
+FIGHT_NAMES = {"fight": "👊 دعوا", "burglary": "🏠 دزدی از خونه", "con": "🎭 کلک", "prank": "🤡 شوخی خرکی"}
+_LOSING = {"fight": "ببازی، می‌ری بیمارستان", "burglary": "ببازی، شاید بری زندان", "con": "ببازی، شاید بری زندان",
+           "prank": "ببازی، فقط ضایع می‌شی"}
+COMING = {"fight": "می‌خواد باهات دعوا کنه.", "burglary": "داره یواشکی از پنجره میاد تو خونه‌ت.",
+           "con": "داره یه قصه‌ی عجیب برات تعریف می‌کنه و چشمش به کیف پولته.", "prank": "یه شوخی خرکی برات چیده."}
+FACES = {"fight": {"stand": "🛡 وایمیستم جلوش", "run": "🏃 در می‌رم"},
+         "burglary": {"stand": "🛡 تو تاریکی منتظرش می‌مونم", "run": "📣 داد می‌زنم"},
+         "con": {"stand": "🛡 مچش رو می‌گیرم", "run": "🏃 می‌پیچونمش"},
+         "prank": {"stand": "🛡 جوابش رو می‌دم", "run": "🏃 یواش جیم می‌شم"}}
+_WAYS = {"stand": "{} حاضر و آماده منتظرت بود.", "run": "{} اهل درگیری نبود و خواست در بره.",
+         "guard": "{} جواب نداد؛ با نگهبانش طرفی."}
+_SHOUT = "{} داد زد که همه بیدار بشن."
+_PARTS = {"weak": "ضعفش", "written": "نقشه‌ی نوشته‌شده", "awake": "آماده بودن", "start": "جلو افتادن"}
+
+
+def _brought(points):
+    """What gives a side its points."""
+    parts = [f"{name} {fa(level)}" if what == "skill" else name or _PARTS[what] for what, name, level in points.parts]
+    return "، ".join(parts) or "دست خالی"
+
+
+def _loot(kind, coins):
+    return min(MOST_COINS, int(coins * FIGHTS[kind]["share"]))
+
+
+def fight_button(kind, points):
+    return f"{FIGHT_NAMES[kind]} ({fa(points.total)} امتیاز)"
+
+
+def fight_menu(target, offers, weak, away):
+    """What this player can do to another one; `offers` are pairs of a kind and the own points."""
+    name = target["nickname"]
+    lines = [f"⚔️ {name}: چی‌کارش کنیم؟ ({fa(FIGHT_COST)} انرژی)"]
+    for kind, points in offers:
+        lines.append(f"\n{FIGHT_NAMES[kind]}: تا {fa(_loot(kind, target['coins']))} سکه. {_LOSING[kind]}.\n"
+                     f"     ↳ داری: {_brought(points)}")
+    if weak:
+        lines.append(f"\n😳 ضعفش رو می‌دونی: {name} {weak}. {fa(WEAK)} امتیاز بیشتر داری.")
+    else:
+        lines.append(f"\n🔍 اگه ضعفش رو پیدا کنی ({fa(STUDY_COST)} انرژی، شانسی)، {fa(WEAK)} امتیاز بیشتر می‌گیری.")
+    lines.append(f"\nهر امتیاز، شانست رو {fa(STEP)}٪ جابه‌جا می‌کنه. " + (
+        "الان خونه نیست، پس فقط با نگهبانش طرفی." if away else
+        f"{fa(ANSWER_SECONDS // 60)} دقیقه وقت داره جواب بده.\n"
+        f"✍️ خودت بنویسی، {fa(WRITTEN)} امتیاز بیشتر می‌گیری. مثلاً: «سر کوچه جلوی #{name} رو می‌گیرم»"))
+    return "\n".join(lines)
+
+
+def study_rolling(odds):
+    return f"🔍 داری از در و همسایه درباره‌ی {odds.about} پرس‌وجو می‌کنی. شانست {fa(odds.chance)}٪ شد.\n{throw(odds.need)}"
+
+
+def studied(name, result):
+    if result.success:
+        return f"🤫 فهمیدی! {name} {result.story}."
+    return f"{dice_line(result)}\nچیزی دستگیرت نشد." + (f"\n{JAILED}" if result.penalty else "")
+
+
+def struck(name, waits):
+    if waits:
+        return (f"⚔️ رفتی سراغ {name}. حداکثر {fa(ANSWER_SECONDS // 60)} دقیقه وقت داره جواب بده. "
+                "تاس بعدش می‌افته و خودم خبرت می‌کنم.")
+    return f"⚔️ رفتی سراغ {name}. خودش نیست که جواب بده."
+
+
+def fight_alarm(name, kind, sides):
+    """Somebody comes; `sides` are the points for standing in the way and for running."""
+    run = FACES[kind]["run"].split(maxsplit=1)[1]
+    return (f"🚨 {name} اومده سراغت! {COMING[kind]}\n{fa(ANSWER_SECONDS // 60)} دقیقه وقت داری.\n\n"
+            f"🛡 وایسی: {fa(sides['stand'].total)} امتیاز ({_brought(sides['stand'])}). ببری، حسابش رو می‌رسی.\n"
+            f"🏃 «{run}»: {fa(sides['run'].total)} امتیاز ({_brought(sides['run'])}). ببری، پولت می‌مونه ولی اون هم سالم می‌ره.\n"
+            f"✍️ یا همین‌جا بنویس چطور جلوش وایمیستی؛ {fa(WRITTEN)} امتیاز بیشتر داره.")
+
+
+def fight_rolling(name, kind, way, weighed):
+    what = _SHOUT if (kind, way) == ("burglary", "run") else _WAYS[way]
+    return (f"{what.format(name)}\n💪 تو: {fa(weighed.attack.total)} امتیاز ({_brought(weighed.attack)})\n"
+            f"🆚 {name}: {fa(weighed.defence.total)} امتیاز\nشانست {fa(weighed.odds.chance)}٪ شد.\n{throw(weighed.odds.need)}")
+
+
+def fight_result(result):
+    """The end of an attack, for the attacker."""
+    lines = [dice_line(result), "", ("✅ " if result.success else "❌ ") + result.story, ""]
+    if result.success:
+        lines.append(coins_line(result.delta, result.bounty, result.links, chain_bonus(result.links))
+                     if result.delta or result.bounty else "ولی جیبش خالی بود!")
+        if result.weak:
+            lines.append("😳 ضعفش به کارت اومد. دیگه همون رو تکرار نمی‌کنه.")
+    elif result.penalty:
+        lines.append(JAILED if result.penalty == "jail" else HOSPITAL)
+    else:
+        lines.append("دست خالی، ولی سالم برگشتی.")
+    return "\n".join(lines)
+
+
+def attacked(name, result, weak, odds):
+    """The end of an attack, for the other one. `weak` is their new weakness, if the old one was
+    used, and `odds` what it takes to run after the attacker."""
+    if not result.success:
+        start = f"🛡 نگهبانت جلوی {name} رو گرفت!" if result.way == "guard" else f"🎉 از پس {name} براومدی!"
+        end = {"jail": f"🚔 {name} رفت زندان.", "hospital": f"🏥 {name} رفت بیمارستان."}.get(result.penalty, "پولت سر جاشه.")
+        return f"{start}\n\n{result.story}\n\n{end}"
+    lines = [f"🚨 {name} کارش رو کرد!", "", *([result.missed] if result.missed else []), result.story, "",
+             f"−{fa(result.delta)} سکه" if result.delta else "ولی چیزی نداشتی که ببره."]
+    if weak:
+        lines.append(f"😳 ضعفت رو پیدا کرده بود. از حالا ضعفت اینه: {weak}.")
+    if odds:
+        lines.append(f"\n🏃 هنوز دور نشده! {fa(ANSWER_SECONDS // 60)} دقیقه وقت داری بری دنبالش "
+                     f"({fa(odds.chance)}٪). بگیریش، پولت برمی‌گرده.")
+    return "\n".join(lines)
+
+
+def pursuit_rolling(name, odds):
+    return f"🏃 دویدی دنبال {name}! شانست {fa(odds.chance)}٪ شد.\n{throw(odds.need)}"
+
+
+def pursued(name, result):
+    """The end of a pursuit, for the one who ran after the attacker."""
+    end = f"💰 +{fa(result.delta)} سکه برگشت و {name} رفت بیمارستان." if result.success else "پولت رفت که رفت."
+    return f"{dice_line(result)}\n\n{'✅' if result.success else '❌'} {result.story}\n\n{end}"
+
+
+def hunted(name, result):
+    """The same, for the attacker."""
+    if result.success:
+        return f"🚨 {name} اومد دنبالت!\n\n{result.story}\n\n−{fa(result.delta)} سکه\n{HOSPITAL}"
+    return f"🏃 {name} اومد دنبالت، ولی بهت نرسید.\n\n{result.story}"
+
+
+def watch(names, some, quiet):
+    """The standing guard; `some` says whether the player has any tool to give."""
+    return "\n".join((
+        f"🛡 نگهبانت: {' و '.join(names) or 'دست خالی'}",
+        "وقتی یکی بیاد سراغت و جواب ندی، نگهبانت با مهارت‌های خودت جلوش وایمیسته. "
+        + (f"حداکثر {fa(ARMS)} تا وسیله هم بهش بده؛ خرج نمی‌شن." if some else "وسیله که پیدا کنی، می‌تونی به اون هم بدی."),
+        "", "🔕 الان مزاحمت نمی‌شیم: نه موقع حمله ازت می‌پرسیم، نه وقتی به محل کارت می‌زنن." if quiet else
+        "🔔 وقتی یکی بیاد سراغت، اول از خودت می‌پرسیم."))
+
+
+def post_button(name, picked):
+    return f"{'✅' if picked else '▫️'} {name}"
+
+
+def you_are_free(name):
+    return f"🔓 {name} زد به دل بازداشتگاه و درت آورد! آزادی. یکی بهش بدهکاری."

@@ -390,6 +390,8 @@ class Screens:
             await self._after_plan(player_id, result)
         if result.ousted:
             await self._tell_ousted(result.ousted)
+        if result.freed:
+            await self._tell_freed(player_id, result.freed)
 
     def _result(self, player_id, result, fleeing):
         """The text and the buttons of a result."""

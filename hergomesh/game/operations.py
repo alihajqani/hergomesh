@@ -8,7 +8,7 @@ import json
 import random
 from dataclasses import dataclass, field
 
-from hergomesh.game import body, offices, places, world
+from hergomesh.game import body, offices, places, seeds, world
 from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (DISASTER, ENERGY_MAX, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
@@ -104,6 +104,7 @@ class Result:
     broke: int | None = None  # the obstacle where the story turned
     change: dict | None = None  # what the neighborhood did after a win
     ousted: dict | None = None  # the player who lost the office because of it
+    freed: dict | None = None  # the friend in jail that the job was for
 
 
 # ---- jobs in the database
@@ -151,10 +152,18 @@ def _open(store, player_id, now, held=False) -> Job:
         raise Refused("in_chase")
     if not held and offices.raid(store, job.id):
         raise Refused("in_raid")
+    check_friend(store, job, now)
     return job
 
 
-def may_start(store, player_id, scene_id, now):
+def check_friend(store, job, now):
+    """A job for a friend in jail is over when the friend is out."""
+    friend = job.card.get("frees")
+    if friend and store.player(friend["id"])["jail_until"] <= now:
+        raise Refused("friend_out")
+
+
+def may_start(store, player_id, scene_id, now, friend=None):
     player = store.player(player_id)
     if player["banned"] or player["jail_until"] <= now:  # a prisoner may look at a card and make plans
         check_free(player, now)
@@ -163,19 +172,30 @@ def may_start(store, player_id, scene_id, now):
     scene = world.scene(store, scene_id)
     if not scene or scene["hidden"]:
         raise Refused("unknown_scene")
-    if store.one("SELECT 1 FROM jobs WHERE player_id=? AND scene_id=? AND won=1 AND ends_at>?",
-                 player_id, scene_id, now - REST_SECONDS):
+    if friend is not None:
+        if friend == player_id:
+            raise Refused("self_target")
+        if store.player(friend)["jail_until"] <= now:
+            raise Refused("not_jailed")
+    elif store.one("SELECT 1 FROM jobs WHERE player_id=? AND scene_id=? AND won=1 AND ends_at>?",
+                   player_id, scene_id, now - REST_SECONDS):
         raise Refused("won_recently")
     own = offices.mine(store, player_id, now)
     if own and own["scene_id"] == scene_id:
         raise Refused("own_office")
 
 
-def start(store, player_id, scene_id, now) -> Job:
-    """Open the card of a scene. Looking is free: only steps cost energy."""
-    may_start(store, player_id, scene_id, now)
+def start(store, player_id, scene_id, now, friend=None) -> Job:
+    """Open the card of a scene. Looking is free: only steps cost energy. With a `friend`, a player
+    in jail, it is the scene of the jail, and winning frees them."""
+    may_start(store, player_id, scene_id, now, friend)
     hood = store.player(player_id)["neighborhood_id"]
     card = offices.card(store, scene_id, hood, now)
+    if friend is not None:
+        name = store.player(friend)["nickname"]
+        for part in ("title", "line"):
+            card[part] = card[part].replace(seeds.PRISONER, name)
+        card["frees"] = {"id": friend, "name": name}
     seen = [i for i, obstacle in enumerate(card["obstacles"]) if not obstacle["hidden"]]
     job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen, hood=hood)
     job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
@@ -186,7 +206,7 @@ def start(store, player_id, scene_id, now) -> Job:
 
 def movable(job) -> bool:
     """Nothing was done in this job yet, so it can still happen somewhere else."""
-    return job.state == "open" and not (job.steps or job.found or job.hints or job.helpers)
+    return job.state == "open" and not (job.card.get("frees") or job.steps or job.found or job.hints or job.helpers)
 
 
 def relocate(store, player_id, hood_id, now) -> Job:
@@ -691,7 +711,7 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
             _record(store, job, result, now)
             return result
         result.reward = world.reward(job.card)
-        if rolled == LEGEND and halves >= len(obstacles):
+        if result.reward and rolled == LEGEND and halves >= len(obstacles):
             result.reward *= 2
             result.doubled = True
         if written:
@@ -724,6 +744,10 @@ def _pay(store, job, result, now, ways):
         result.delta //= 2
     store.run("UPDATE players SET coins=coins+?, thefts=thefts+? WHERE id=?",
               result.delta, int(job.card["kind"] == "theft"), job.player_id)
+    friend = job.card.get("frees")
+    if friend:
+        free = store.run("UPDATE players SET jail_until=0 WHERE id=? AND jail_until>?", friend["id"], now).rowcount
+        result.freed = friend | {"free": bool(free)}
     job.state, job.ends_at = "done", now
     _save(store, job, won=True)
     _record(store, job, result, now)

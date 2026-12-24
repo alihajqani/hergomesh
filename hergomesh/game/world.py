@@ -197,7 +197,9 @@ def who(card) -> dict | None:
 
 
 def reward(card) -> int:
-    """Coins for this card: more where others have won before."""
+    """Coins for this card: more where others have won before, and none for freeing a friend."""
+    if card.get("frees"):
+        return 0
     return TIERS[card["tier"]][2] * (100 + min(WIN_PAYS_MOST, WIN_PAYS * card.get("wins", 0))) // 100
 
 

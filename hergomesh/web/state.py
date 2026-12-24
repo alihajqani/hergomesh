@@ -6,7 +6,8 @@ Only what this player may know: no Telegram ids, no secrets, and no obstacle tha
 import json
 import random
 
-from hergomesh.game import body, missions, offices, opening, operations, places, world
+from hergomesh.bot import texts
+from hergomesh.game import body, fights, missions, offices, opening, operations, places, watch, world
 from hergomesh.game.rules import ENERGY_MAX
 from hergomesh.store import CENTER_ID
 from hergomesh.web import looks
@@ -34,6 +35,9 @@ def picture(app, player) -> dict:
                      "left": round(held["until"] - now) if held else None}
                     for scene_id, _, role, held in offices.listed(store, player["neighborhood_id"], now)],
         "alarm": _alarm(store, player, now),
+        "fight": _fight(store, player, now),
+        "pursuit": _pursuit(store, player, now),
+        "strike": _strike(store, player, now),
         "events": _events(app, player, now),
         "news": _news(store, now),
         "changes": [{name: change[name] for name in ("title", "hood", "wins", "closed", "person", "old_person",
@@ -56,6 +60,7 @@ def _me(store, player, now):
         "skill_max": body.TOP_LEVEL,
         "tools": [row["name"] for row in body.tools(store, player["id"])],
         "weakness": body.weakness(store, player["id"]),
+        "watch": _watch(store, player["id"]),
         "theme": looks.theme(store, player["id"]),
         "fresh": opening.fresh(store, player["id"]),
     }
@@ -69,6 +74,38 @@ def _alarm(store, player, now):
     card = json.loads(store.one("SELECT data FROM jobs WHERE id=?", raid["job_id"])["data"])["card"]
     return {"job": raid["job_id"], "title": card["title"], "left": round(raid["ends_at"] - now),
             "obstacles": [{"name": o["name"], "fits": offices.fits(store, player["id"], o)} for o in card["obstacles"]]}
+
+
+def _fight(store, player, now):
+    """The attack that this player can still answer."""
+    fight = fights.alarm(store, player["id"], now)
+    if not fight:
+        return None
+    kind = fight["kind"]
+    return {"id": fight["id"], "name": store.player(fight["attacker_id"])["nickname"], "coming": texts.COMING[kind],
+            "left": round(fight["ends_at"] - now),
+            "ways": [{"way": way, "text": label.split(maxsplit=1)[1],
+                      "points": fights.defence(store, player["id"], kind, way).total}
+                     for way, label in texts.FACES[kind].items()]}
+
+
+def _pursuit(store, player, now):
+    """Who this player can still run after."""
+    fight = fights.pursuit(store, player["id"], now)
+    return fight and {"id": fight["id"], "name": fight["nickname"], "coins": fight["delta"],
+                      "left": round(fight["ends_at"] - now)}
+
+
+def _strike(store, player, now):
+    """The own attack that waits for an answer."""
+    fight = fights.strike(store, player["id"])
+    return fight and {"name": store.player(fight["target_id"])["nickname"], "left": max(0, round(fight["ends_at"] - now))}
+
+
+def _watch(store, player_id):
+    picked = watch.tools(store, player_id)
+    return {"quiet": watch.quiet(store, player_id), "tools": [
+        {"id": row["id"], "name": row["name"], "on": row["id"] in picked} for row in body.tools(store, player_id)]}
 
 
 def _scene(card):
@@ -89,6 +126,7 @@ def _job(store, job, now):
             "left": max(0, round(job.ends_at - now)) if job.state == "chase" else None,
             "hood": store.neighborhood(job.hood or store.player(job.player_id)["neighborhood_id"])["name"],
             "raid": {"left": max(0, round(raid["ends_at"] - now))} if raid else None,
+            "frees": (job.card.get("frees") or {}).get("name"),
             "movable": operations.movable(job) and not raid,
             "obstacles": obstacles, "more": len(job.seen) < len(job.card["obstacles"]),
             "secrets": [have[ref]["name"] for ref in job.found]}

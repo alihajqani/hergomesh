@@ -11,7 +11,7 @@ Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.
 
 ## Status
 
-Operations, places that get harder after each win, and offices are built. A few people have played operations; the places and the offices are tested without Telegram and have not been played by people yet. Still to come: live fights between players.
+Operations, places that get harder after each win, offices, and fights between players are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. Still to come: a daily job for the whole city, and a "who did it?" game for groups.
 
 The first version: the referee was tried with a real model on 30 sample plans. The Telegram part was played once by hand in a small test group; a won heist, the court and the city event have not been played there yet.
 
@@ -135,9 +135,9 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/start` | your name, a quick start and the main keys |
 | Private | `/help` | the short guide with separate sections; `/help operation` opens operation help |
 | Private | `/missions` | today's missions and unclaimed coin rewards |
-| Private | `/plan text` | the same as just writing the text; use `#nickname` to target someone. Without a text: your operation or the jobs |
-| Private | `/people` | other players, to rob, put a bounty on or bail out |
-| Private | `/me` | coins, energy, skills, tools, jail, your weakness, and the offices of your neighborhood |
+| Private | `/plan text` | the same as just writing the text; use `#nickname` to attack someone, who then has 10 minutes to answer. Without a text: your operation or the jobs |
+| Private | `/people` | other players, to rob, attack, put a bounty on, bail out or break out of jail |
+| Private | `/me` | coins, energy, skills, tools, jail, your weakness, the offices of your neighborhood, and the guard that answers attacks for you |
 | Private | `/nick name` | change your nickname |
 | Private | `/bounty name coins` | put a bounty on someone |
 | Private | `/bail name` | get someone out of jail |
@@ -164,4 +164,4 @@ If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
 
 ## Language
 
-Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.
+Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes and the ready stories of fights (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.

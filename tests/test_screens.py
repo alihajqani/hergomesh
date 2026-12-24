@@ -305,6 +305,7 @@ def test_a_text_with_a_nickname_still_goes_to_the_other_player():
     town.dm(21, "/start")
     town.now += 86400 + 1
     town.dm(ME, f"جیب #{town.player(21)['nickname']} رو می‌زنم")
+    town.tick(600)  # no answer
     assert town.referee.plans and "It worked!" in texts(town.sent)
 
 

@@ -126,7 +126,7 @@ A player has one open job. It is dropped after 7 days without a step (training c
 
 ### What a private text means
 
-In this order: an answer to an open fight or chase; an answer the bot asked for; a step of the open job; a new goal. A text with no goal in it ("hello") gets a short answer and its energy back, at most 5 times a day (together with goals).
+In this order: an answer to somebody who is attacking; an answer to an open chase; an answer the bot asked for; a step of the open job; a new goal. A text with no goal in it ("hello") gets a short answer and its energy back, at most 5 times a day (together with goals).
 
 ### Steps
 
@@ -190,11 +190,11 @@ Caught means half the reward is lost, and 30 minutes in jail. No answer means a 
 
 ## 7. Against another player
 
-A goal with `#nickname` becomes a contest. There are no obstacles: the other player is the obstacle. Ready contests are a fight, a con, a burglary and a prank; the model may draft others. Each one names the skills that help the attacker and the defender.
+A goal with `#nickname`, or the attack button on a player's card, becomes a contest. There are no obstacles: the other player is the obstacle. There are four kinds: a fight, a burglary, a con and a prank. Each one names the skills and tools that help the attacker and the defender. Somebody in jail or hospital can only be burgled.
 
-1. **Attack** (2 energy). The attacker can prepare first: train, get tools, or scout the target's weakness (50% chance).
-2. **Answer.** The defender reads the story, written by the model, and has 10 minutes to answer. The attacker's own text is never shown.
-3. **No answer**, no private chat or "do not disturb": the standing guard answers. It is the defender's skills plus up to 2 tools that they picked before.
+1. **Attack** (2 energy). The attacker can prepare first: train, get tools, or study the target's weakness (1 energy, 50% chance).
+2. **Answer.** The defender is told what is happening and has 10 minutes to stand or run, with a button or in their own words. The words are rated by the model with the prompt that rates steps. Neither player ever sees what the other one wrote.
+3. **No answer:** the standing guard answers. It is the defender's skills plus up to 2 tools that they picked before. A defender who cannot answer (no private chat, "do not disturb", jail, hospital, or a message that did not arrive) does not delay it: the guard answers at once.
 4. **Roll.** `chance = 50% + 5% × (attacker's points − defender's points)`, from 10% to 85%.
 
    | Points | |
@@ -202,16 +202,23 @@ A goal with `#nickname` becomes a contest. There are no obstacles: the other pla
    | Best fitting skill | 2 per level |
    | A fitting tool (one) | 2 |
    | The other side's weakness (attacker only) | 2 |
-   | A good idea | 1 |
+   | A text in their own words that fits | 1 |
+   | Answering in person, standing | 1 |
+   | Running away: a head start | 2 |
 
-5. **Chase.** If the attacker won, the defender may chase. Both write one text within 10 minutes. The same points are used, with breath as the skill and a vehicle as the tool. If the attacker is caught, the coins go back and the attacker spends 30 minutes in hospital. If the defender does nothing, the attacker is gone.
-6. A lost attack means 30 minutes in hospital, as today. The victim loses coins but never goes to hospital. **(call)**
+   Who runs away uses breath and a vehicle instead of the skills and tools of the fight.
+5. **Pursuit.** After a won attack the victim has 10 minutes to go after the attacker: once, 1 energy, one roll, with breath as the skill and a vehicle as the tool. If the attacker is caught, the coins that are left go back and the attacker spends 30 minutes in hospital. A victim chooses between this and a lawsuit: an open lawsuit ends the pursuit, and coins that came back cannot be sued for.
+6. **A lost attack.** A lost fight means 30 minutes in hospital. A lost burglary or con means jail with the usual chance. A lost prank, or a victim who got away, costs nothing more. The victim loses coins but never goes to hospital. **(call)**
 
-The limits of the first design stay: at most 20% of the target's coins, one attempt per target per day, 24 hours of safety for new players, bounties, and the right to sue. The most a contest takes is 250 coins. New: at most 3 attacks per day against one player, and one open contest at a time. **(call)**
+An attack takes 20% of the target's coins (a prank 10%), at most 250. One attempt per target per day, 24 hours of safety for new players, bounties and the right to sue stay as in the first design. New: at most 3 attacks per day against one player, picked pockets included, and one open contest at a time for each player, on either side. **(call)**
 
 The quick "pick a pocket" button stays as it is.
 
-**Freeing a friend** is a normal operation with a jailed player as its target. Winning frees them and pays no coins.
+Attacks wait in the table `fights`, so a restart does not lose them.
+
+**Freeing a friend** is an operation: the ready scene of the jail, with the friend's name on the card. Winning frees them and pays no coins, even if the helper is caught on the way out. It is over when the friend is out for another reason.
+
+Not built yet, because each needs a prompt trial first: stories of contests written by the model (they are ready texts now), a separate point for a really good idea, and an answer of the attacker to the pursuit.
 
 ## 8. The city grows
 
@@ -300,7 +307,7 @@ The model never decides who wins and never sets a number of coins. It answers th
 ## 12. Technical shape
 
 - The same stack: Python, aiogram, SQLite, one process. No new package.
-- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests, offices. The name `posts` is taken: that table says where stories were shown.
+- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices. The name `posts` is taken: that table says where stories were shown.
 - A job stores its own copy of the scene.
 - Deadlines of chases, contests and robberies of an office are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
 - Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.

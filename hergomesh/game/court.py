@@ -21,6 +21,8 @@ def open_lawsuit(store, plaintiff_id, action_id, now) -> int:
     action = store.one("SELECT * FROM actions WHERE id=?", action_id)
     if not action or action["target_id"] != plaintiff_id or not action["success"]:
         raise Refused("not_victim")
+    if store.one("SELECT 1 FROM fights WHERE action_id=? AND state='caught'", action_id):
+        raise Refused("got_back")
     hood = store.neighborhood(store.player(plaintiff_id)["neighborhood_id"])
     if hood["chat_id"] is None:
         raise Refused("no_group")

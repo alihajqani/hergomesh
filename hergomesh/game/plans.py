@@ -6,11 +6,12 @@ from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (BAIL_COST, BOUNTY_FEE, BOUNTY_MIN, DISASTER, ENERGY_MAX,
                                   ESCAPE_NEED, ESCAPE_PENALTY, FIRST_WIN_MAX, HOSPITAL_SECONDS, JAIL_CHANCE, JAIL_SECONDS,
-                                  CITY_PAY, LEGEND, ODDS, PLAN_COST, TARGET_SHARE, Odds, chain_bonus, clean_text,
+                                  CITY_PAY, LEGEND, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, Odds, chain_bonus, clean_text,
                                   needed, roll, won)
 from hergomesh.referee import ready_made
 
 DAY = 86400
+ATTACKS = 3  # that one player suffers in a day
 
 
 @dataclass
@@ -31,7 +32,7 @@ class Outcome:
     beginner: bool = False  # the roll lost, and the player won because it was their first plan
 
 
-def _find_target(store, player, text, target_id, now):
+def find_target(store, player, text, target_id, now):
     """The chosen player or the one named after '#', if any, and whether they may be targeted."""
     if target_id is not None:
         target = store.player(target_id)
@@ -46,8 +47,12 @@ def _find_target(store, player, text, target_id, now):
     if target["protected_until"] > now:
         raise Refused("target_protected")
     if store.one("SELECT 1 FROM actions WHERE player_id=? AND target_id=? AND created_at>?",
-                 player["id"], target["id"], now - DAY):
+                 player["id"], target["id"], now - DAY) or store.one(
+            "SELECT 1 FROM fights WHERE attacker_id=? AND target_id=? AND state IN ('wait', 'ready', 'rolling')",
+            player["id"], target["id"]):
         raise Refused("target_repeat")
+    if store.one("SELECT COUNT(*) FROM actions WHERE target_id=? AND created_at>?", target["id"], now - DAY)[0] >= ATTACKS:
+        raise Refused("target_full")
     return target
 
 
@@ -84,7 +89,7 @@ async def submit_plan(store, referee, player_id, text, clock, rng, message_id=No
     text = clean_text(text)
     if not text:
         raise Refused("empty")
-    target = _find_target(store, player, text, target_id, now)
+    target = find_target(store, player, text, target_id, now)
     if store.energy(player_id, now) < PLAN_COST:
         raise Refused("no_energy")
 
@@ -150,10 +155,10 @@ def _apply(store, player_id, target_id, verdict, now, rng, dice=None):
         reward = min(reward, FIRST_WIN_MAX)
     if outcome.success:
         outcome.story = verdict.success_text
-        _pay(store, outcome, player, target_id, reward, verdict.kind, now)
+        pay(store, outcome, player, target_id, reward, verdict.kind, now)
     else:
         outcome.story = verdict.fail_text
-        _punish(store, outcome, player_id, verdict.kind, now, rng)
+        punish(store, outcome, player_id, verdict.kind, now, rng)
 
     cursor = store.run(
         "INSERT INTO actions(player_id, target_id, kind, success, delta, story, layer, created_at)"
@@ -169,7 +174,7 @@ def _is_first_plan(store, player_id) -> bool:
     return not store.one("SELECT 1 FROM actions WHERE player_id=? AND kind!='heist' AND target_id IS NULL", player_id)
 
 
-def _pay(store, outcome, player, target_id, reward, kind, now):
+def pay(store, outcome, player, target_id, reward, kind, now):
     outcome.links = chain_step(store, player["neighborhood_id"], now)
     if target_id:
         # Coins move from the target; a bonus never raises this share.
@@ -186,7 +191,7 @@ def _pay(store, outcome, player, target_id, reward, kind, now):
               outcome.delta + outcome.bounty, int(kind == "theft"), player["id"])
 
 
-def _punish(store, outcome, player_id, kind, now, rng):
+def punish(store, outcome, player_id, kind, now, rng):
     if kind == "attack":
         outcome.penalty = "hospital"
         store.run("UPDATE players SET hospital_until=? WHERE id=?",

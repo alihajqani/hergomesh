@@ -92,6 +92,16 @@ const stuck = () => ['jail', 'hospital'].map(k => now(S.me[k]) > 0 ? `<article c
 const alarm = a => a && now(a.left) > 0 ? `<article class="card up"><div class="row"><span class="pill bad">دارن به محل کارت می‌زنن!</span><span class="grow"></span><b>${left(now(a.left))}</b></div>
   <h3 style="margin-top:6px">${esc(a.title)}</h3><p>نگهبان رو کجا بذارم؟ اون‌جا که فوت و فنش رو بلدی، دو برابر اثر داره.</p>
   <div class="btns">${a.obstacles.map((o, i) => `<button class="btn ${o.fits ? 'act' : ''}" data-tap="guard:${a.job}:${i}">${esc(o.name)}</button>`).join('')}<button class="btn" data-tap="guard:${a.job}:-1">بی‌خیال، بذار بزنه</button></div></article>` : '';
+const fight = f => f && now(f.left) > 0 ? `<article class="card up"><div class="row">${face(f.name, 3)}<div class="grow"><h3>${esc(f.name)} اومده سراغت!</h3><span class="mute">${esc(f.coming)}</span></div><b>${left(now(f.left))}</b></div>
+  <div class="btns">${f.ways.map((w, i) => `<button class="btn ${i ? '' : 'act'}" data-tap="face:${f.id}:${w.way}">${esc(w.text)}، ${fa(w.points)} امتیاز</button>`).join('')}</div>
+  <p class="mute">یا تو «بنویس» خودت بگو چطور جلوش وایمیستی؛ یه امتیاز بیشتر داره.</p></article>` : '';
+const pursuit = p => p && now(p.left) > 0 ? `<article class="card up"><div class="row">${face(p.name, 3)}<div class="grow"><h3>${esc(p.name)} هنوز دور نشده!</h3><span class="mute">${coins(p.coins)} ازت برده</span></div><b>${left(now(p.left))}</b></div>
+  <div class="btns"><button class="btn act" data-tap="pursue:${p.id}">برو دنبالش</button></div></article>` : '';
+const strike = s => s ? `<article class="card"><div class="row">${face(s.name, 3)}<div class="grow"><h3>رفتی سراغ ${esc(s.name)}</h3><span class="mute">حداکثر ${left(now(s.left))} وقت داره جواب بده. تاس بعدش می‌افته.</span></div></div></article>` : '';
+const clash = () => fight(S.fight) + pursuit(S.pursuit) + strike(S.strike);
+const guard = w => `<article class="card"><h3>نگهبانت</h3><p class="mute">نباشی، اون جلوی حمله‌ها وایمیسته. دو تا وسیله هم می‌تونی بهش بدی؛ خرج نمی‌شن.</p>
+  <div class="btns">${w.tools.map(t => `<button class="btn ${t.on ? 'act' : ''}" data-tap="post:${t.id}" data-quiet aria-pressed="${t.on}">${esc(t.name)}</button>`).join('')}</div>
+  <div class="row"><span class="grow mid">${w.quiet ? 'الان موقع حمله ازت نمی‌پرسیم.' : 'موقع حمله اول از خودت می‌پرسیم.'}</span><button class="link" data-tap="quiet" data-quiet>${w.quiet ? 'دوباره خبرم کن' : 'مزاحمم نشو'}</button></div></article>`;
 const duty = () => { const own = S.offices.some(o => o.mine); return `<hr><b>نقش‌ها</b>${S.offices.map(o => `<div class="ob"><div class="grow"><b>${esc(o.role)}</b><div class="${o.mine ? 'good' : 'mute'}">${o.mine ? `خودت، ${left(now(o.left))} دیگه` : o.holder ? esc(o.holder) : 'خالیه'}</div></div>${o.holder || own ? '' : `<button class="btn" data-sure="office:${o.id}">${coins(500)}</button>`}</div>`).join('')}
   <p class="mute">یه هفته مال توئه و روزی ${coins(100)} حقوق داره. اگه یکی بخواد به محل کارت بزنه، خبردار می‌شی.</p>` };
 
@@ -99,7 +109,7 @@ const scene = s => `<button class="card" data-tap="scene:${s.id}"><span class="r
 
 function job(j) {
   const solved = j.obstacles.filter(o => o.way).length;
-  return `<article class="card up"><div class="row">${kind(j.kind)}${stars(j.tier)}<span class="grow"></span><b>${coins(j.reward)}</b></div>
+  return `<article class="card up"><div class="row">${kind(j.kind)}${stars(j.tier)}<span class="grow"></span><b>${j.frees ? 'جایزه: آزادی' : coins(j.reward)}</b></div>
    <h2 style="margin:6px 0 2px">${esc(j.title)}</h2><p>${esc(j.line)}</p><p class="mute">${esc(j.hood)}${j.wins ? `؛ تا حالا ${fa(j.wins)} بار انجام شده${j.closed ? ' و راه‌های قبلی رو بستن' : ''}.` : ''}</p>
    ${j.who ? `<hr><div class="row">${npc(j.who.name, 3)}<div><h3>${esc(j.who.name)}</h3><span class="mute">${esc(j.who.role)}</span></div></div>` : ''}
    ${j.raid ? `<hr><h3 class="bad">صاحب این‌جا بو برده!</h3><p>حداکثر ${left(now(j.raid.left))} وقت داره جلوت رو بگیره. تاس بعدش می‌افته.</p>` : ''}
@@ -138,7 +148,7 @@ const PLACE = {
 
 /* ---------- the screens ---------- */
 const V = {
-  city: () => `<div class="street" role="group" aria-label="خیابون شهر">${street()}</div>${alarm(S.alarm)}${stuck()}
+  city: () => `<div class="street" role="group" aria-label="خیابون شهر">${street()}</div>${clash()}${alarm(S.alarm)}${stuck()}
     ${S.job ? `<button class="card up" data-go="play"><span class="row">${S.job.state === 'chase' ? '<span class="pill bad">پلیس دنبالته</span>' : '<span class="pill mid">کار نیمه‌تموم تو</span>'}</span><h2 style="margin-top:6px">${esc(S.job.title)}</h2><span class="mute">بزن تا ادامه بدی</span></button>`
       : '<button class="card up" data-go="play"><h2>امروز می‌خوای چی‌کار کنی؟</h2><span class="mute">هرچی به ذهنت می‌رسه بنویس. شهر خودش جواب می‌ده.</span></button>'}
     ${S.events.map(event).join('')}
@@ -161,6 +171,7 @@ const V = {
     <article class="card"><h3>کارهای امروز</h3>${S.missions.map(m => `<div class="ob">${box(m.progress)}<span class="grow">${esc(m.title)}</span>${m.progress && !m.claimed ? `<button class="btn act" data-tap="claim:${m.key}" data-quiet>${coins(m.reward)}، بگیر</button>` : `<b class="${m.claimed ? 'good' : ''}">${m.claimed ? 'گرفتی' : coins(m.reward)}</b>`}</div>`).join('')}</article>
     <article class="card"><h3>چی بلدی؟</h3>${S.me.skills.map(s => `<div class="row" style="margin-top:6px"><span style="width:38%">${esc(s.name)}</span><div class="bar grow" role="img" aria-label="${fa(s.level)} از ${fa(S.me.skill_max)}"><i style="width:${s.level / S.me.skill_max * 100}%;background:var(--mid)"></i></div><b style="width:18px;text-align:center">${fa(s.level)}</b></div>`).join('') || '<p class="mute">هنوز هیچی. برو باشگاه، روزی یه تمرین.</p>'}
       <hr><p><b>تو جیبت:</b> ${S.me.tools.map(esc).join('، ') || 'فقط یه مشت پرز'}</p><p><b>ضعفت، که فقط خودت می‌دونی:</b> ${esc(S.me.weakness)}</p></article>
+    ${guard(S.me.watch)}
     <article class="card"><h3>رنگ شهر</h3><p class="mute">شهر رو همون رنگی کن که دوست داری.</p><div class="btns">${Object.entries(THEMES).map(([k, [name, colour]]) => `<button class="btn ${S.me.theme === k ? 'act' : ''}" data-theme="${k}" aria-pressed="${S.me.theme === k}"><span class="sw" style="background:${colour}"></span>${name}</button>`).join('')}</div></article>
     <div class="btns"><button class="btn" data-tap="write:nick">عوض کردن اسم</button><button class="btn" data-say="/help">راهنما</button></div>`};
 
@@ -173,7 +184,7 @@ function moves() {
     : log.childElementCount && !S.me.fresh ? [['jobs', 'چند تا پیشنهاد بده']] : [];
   $('moves').innerHTML = list.map(([data, name, pic, main]) => `<button type="button" class="btn ${main ? 'act' : ''}" data-tap="${data}">${pic ? icon(pic, 1.6) : ''}${name}</button>`).join('');
   const plan = log.querySelector('[data-tap=went]'), open = log.querySelector('[data-tap^="open:"]');
-  $('say').placeholder = asked ? 'اسم تازه‌ت' : chase ? 'چطور در می‌ری؟' : plan ? 'چطور از پسشون برمیای؟' : open ? 'یا خودت بنویس چی‌کار می‌کنی' : j ? 'یا قدم بعدیت رو بنویس' : 'مثلاً: می‌خوام شهردار بشم';
+  $('say').placeholder = asked ? 'اسم تازه‌ت' : S.fight && now(S.fight.left) > 0 ? 'چطور جلوش وایمیستی؟' : chase ? 'چطور در می‌ری؟' : plan ? 'چطور از پسشون برمیای؟' : open ? 'یا خودت بنویس چی‌کار می‌کنی' : j ? 'یا قدم بعدیت رو بنویس' : 'مثلاً: می‌خوام شهردار بشم';
 }
 
 function render() {
@@ -196,7 +207,7 @@ function render() {
     return;
   }
   const before = top.isConnected ? top.offsetHeight : null, y = view.scrollTop;
-  top.innerHTML = S.job ? stuck() + job(S.job) : offers();
+  top.innerHTML = clash() + (S.job ? stuck() + job(S.job) : offers());
   [...top.children].forEach((child, i) => { if (i) child.style.marginTop = '18px' });
   if (!log.isConnected) view.replaceChildren(top, log);
   if (before !== null && y > before / 2) view.scrollTop = y + top.offsetHeight - before;  // what is read stays in place

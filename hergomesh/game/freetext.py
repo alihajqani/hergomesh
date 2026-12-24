@@ -202,6 +202,7 @@ def _working(store, player_id, now):
         raise Refused("in_chase")
     if offices.raid(store, job.id):
         raise Refused("in_raid")
+    operations.check_friend(store, job, now)
     return job
 
 

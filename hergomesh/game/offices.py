@@ -7,7 +7,7 @@ for that in `raids`, so a restart does not lose it. None of this needs a model.
 
 import json
 
-from hergomesh.game import body, places, world
+from hergomesh.game import body, places, watch, world
 from hergomesh.game.errors import Refused, check_free
 
 DAY = 86400
@@ -114,9 +114,7 @@ def watcher(store, job, hood_id, now):
     held = holder(store, job.scene_id, hood_id, now)
     if not held or held["player_id"] == job.player_id:
         return None
-    player = store.player(held["player_id"])
-    free = player["dm"] and player["jail_until"] <= now and player["hospital_until"] <= now
-    return held if free else None
+    return held if watch.can_answer(store, store.player(held["player_id"]), now) else None
 
 
 def raid(store, job_id):

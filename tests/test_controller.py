@@ -171,6 +171,7 @@ def test_victim_gets_a_message_and_can_sue():
     town.now += DAY + 1
     victim = town.player(30)
     town.dm(20, f"/plan I rob #{victim['nickname']} tonight")
+    town.tick(600)  # no answer
     notice = [m for m in town.sent if isinstance(m, Send) and m.chat_id == 30][-1]
     sue = [d for d in town.buttons(notice) if d.startswith("sue:")][0]
     town.tap(30, sue, chat=30)
@@ -460,7 +461,7 @@ def test_the_owner_sees_who_played_and_who_came_back():
     town.now += DAY
     town.dm(1, "/stats")
     assert town.sent[-1].text == words.stats({
-        "players": 2, "today": 0, "week": 2, "next_day": (50, 2), "next_week": None,
+        "players": 2, "today": 0, "week": 2, "next_day": (50, 2), "next_week": None, "answered": None,
         "neighborhoods": 1, "removed": 0, "crew": 2, "layers": [], "reports": 0,
         "jobs": (0, 0), "again": None})
     town.dm(11, "/stats")
@@ -497,6 +498,7 @@ def attacked(town, difficulty_dice=()):
     town.now += DAY + 1
     town.app.rng = Dice(*difficulty_dice)
     town.dm(20, f"/plan I rob #{town.player(30)['nickname']} tonight")
+    town.tick(600)  # no answer
     return [m for m in town.sent if isinstance(m, Send) and m.chat_id == 30][-1]
 
 

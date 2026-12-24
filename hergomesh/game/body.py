@@ -69,8 +69,12 @@ def weakness(store, player_id) -> str:
     player has an own order of the list, so only the number of used ones is stored."""
     order = list(seeds.WEAKNESSES)
     random.Random(f"weakness:{player_id}").shuffle(order)
+    return order[weaknesses_used(store, player_id) % len(order)]
+
+
+def weaknesses_used(store, player_id) -> int:
     row = store.one("SELECT used FROM weaknesses WHERE player_id=?", player_id)
-    return order[(row["used"] if row else 0) % len(order)]
+    return row["used"] if row else 0
 
 
 def new_weakness(store, player_id):

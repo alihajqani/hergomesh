@@ -38,6 +38,13 @@ def _second_job(store, now):
     return (round(100 * again / players), players) if players else None
 
 
+def _answered(store):
+    """(percent, attacks) of the attacks that the other player answered in time."""
+    count, live = store.one("SELECT COUNT(*), COUNT(CASE WHEN way!='guard' THEN 1 END) FROM fights"
+                            " WHERE action_id IS NOT NULL")
+    return (round(100 * live / count), count) if count else None
+
+
 def report(store, now) -> dict:
     today = int(now // DAY)
 
@@ -58,6 +65,7 @@ def report(store, now) -> dict:
         "next_week": _came_back(store, 7, today),
         "neighborhoods": count("SELECT COUNT(*) FROM neighborhoods"
                                " WHERE chat_id IS NOT NULL AND active_at>?", now - 7 * DAY),
+        "answered": _answered(store),
         "removed": int(store.meta_get("removed") or 0),
         "crew": round(statistics.median(crews)) if crews else 0,
         "layers": [tuple(row) for row in store.all(

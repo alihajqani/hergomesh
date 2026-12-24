@@ -11,12 +11,13 @@ import time
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, duty, screens, texts
+from hergomesh.bot import arrival, duty, fight, screens, texts
 from hergomesh.bot.arrival import Arrival
 from hergomesh.bot.duty import Duty
+from hergomesh.bot.fight import Fights
 from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
-from hergomesh.game import body, city, court, freetext, heist, missions, offices, opening, operations, plans, world
+from hergomesh.game import body, city, court, fights, freetext, heist, missions, offices, opening, operations, plans, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -39,10 +40,10 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "heist": (), "top": (), "here": (), "escape": (),
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
-           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS}
+           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
-               *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS}
+               *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -51,7 +52,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty):
+class App(Screens, Arrival, Duty, Fights):
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
                  link=None):
@@ -305,6 +306,7 @@ class App(Screens, Arrival, Duty):
     async def recover(self):
         """Call once at the start: explain the plans that the last stop cut off."""
         offices.recover(self.store)
+        fights.recover(self.store)
         for tg_id, message_id in plans.refund_open(self.store):
             await self._finish(tg_id, message_id, texts.RESTARTED)
         for row in self.store.all("SELECT tg_id, message_id FROM waiting"
@@ -332,6 +334,10 @@ class App(Screens, Arrival, Duty):
             return
         if not text.lstrip().startswith("/"):
             command, arg = "/plan", text.strip()
+            attack = fights.alarm(self.store, player["id"], self.clock())
+            if attack and not texts.is_lost(arg):
+                await self._answer_text(tg_id, player, attack, arg)
+                return
             if (opening.pending(self.store, player["id"]) and "#" not in arg
                     and not operations.current(self.store, player["id"], self.clock())):
                 if texts.is_lost(arg):
@@ -349,7 +355,7 @@ class App(Screens, Arrival, Duty):
                 await self._offer_jobs(tg_id, player)
             elif "#" in arg and command == "/plan" and not self._in_chase(player["id"]):
                 # something against another player
-                await self._plan(tg_id, player, arg)
+                await self._attack_text(tg_id, player, arg)
             else:
                 await self._free_text(tg_id, player, arg, final=command == "/go")
             return
@@ -369,7 +375,7 @@ class App(Screens, Arrival, Duty):
             await self._reply(tg_id, self._me(player),
                               (*self._escape_rows(player["id"]),
                                (Button(texts.BUTTON_GYM, "gym"), Button(texts.BUTTON_OFFICES, "offices")),
-                               (Button(texts.BUTTON_NICK, "write:nick"),)))
+                               (Button(texts.BUTTON_WATCH, "watch"), Button(texts.BUTTON_NICK, "write:nick"))))
             return
         elif command == "/people":
             await self._people(tg_id, player)
@@ -537,7 +543,7 @@ class App(Screens, Arrival, Duty):
             for other in others])
 
     async def _plan(self, tg_id, player, text, **ready):
-        """Play a plan that is decided by one roll: a ready job, or one against another player.
+        """Play a plan that is decided by one roll: a ready job, or picking a pocket.
         `ready` holds the difficulty and the target of one the game wrote."""
         message_id = await self._send(tg_id, texts.WAITING)
         thrown = []
@@ -579,14 +585,21 @@ class App(Screens, Arrival, Duty):
         if outcome.target_id:
             target = self.store.player(outcome.target_id)
             if target["dm"]:
-                buttons = [self._report_button(outcome.action_id)]
-                if outcome.success and target["neighborhood_id"] != CENTER_ID:  # the court sits in a group
-                    buttons.insert(0, Button(texts.BUTTON_SUE, f"sue:{outcome.action_id}"))
                 await self._send(
                     target["tg_id"],
                     texts.victim_notice(self._nick(player_id), outcome.story, outcome.success,
                                         outcome.delta),
-                    (tuple(buttons),))
+                    (self._victim_row(target, outcome),))
+        await self._tell_city(player_id, outcome)
+
+    def _victim_row(self, target, outcome):
+        """What somebody who was attacked can do about the story."""
+        report = self._report_button(outcome.action_id)
+        if outcome.success and target["neighborhood_id"] != CENTER_ID:  # the court sits in a group
+            return Button(texts.BUTTON_SUE, f"sue:{outcome.action_id}"), report
+        return (report,)
+
+    async def _tell_city(self, player_id, outcome):
         hood = self.store.neighborhood(self.store.player(player_id)["neighborhood_id"])
         if outcome.links in (3, 5, 10):
             await self._send(hood["chat_id"], texts.chain_announcement(outcome.links))
@@ -799,17 +812,22 @@ class App(Screens, Arrival, Duty):
         return person
 
     async def _on_who(self, tap, player_id):
-        person, now = self._person(player_id), self.clock()
+        return Popup(after=self._reply(tap.chat_id, *self._person_card(self._person(player_id))))
+
+    def _person_card(self, person):
+        """Another player, and what can be done to them or for them."""
+        player_id, now = person["id"], self.clock()
         rows = [tuple(Button(texts.BUTTON_BOUNTY.format(fa(amount)),
                              f"bounty:{player_id}:{amount}") for amount in BOUNTIES)]
         if person["protected_until"] <= now:
-            rows.insert(0, (Button(texts.BUTTON_ROB, f"rob:{player_id}"),))
+            rows.insert(0, (Button(texts.BUTTON_ROB, f"rob:{player_id}"), Button(texts.BUTTON_FIGHT, f"fight:{player_id}")))
         if person["jail_until"] > now:
-            rows.append((Button(texts.BUTTON_BAIL.format(fa(BAIL_COST)), f"bail:{player_id}"),))
+            rows.append((Button(texts.BUTTON_BAIL.format(fa(BAIL_COST)), f"bail:{player_id}"),
+                         Button(texts.BUTTON_FREE, f"free:{player_id}")))
         card = texts.person(person, texts.TITLES.get(news.title(person)), now)
         if person["protected_until"] <= now:
             card += f"\n\n{texts.rob_odds(person['coins'])}"
-        return Popup(after=self._reply(tap.chat_id, card, rows))
+        return card, rows
 
     async def _on_rob(self, tap, player_id):
         plan = texts.ROB_PLAN.format(self._person(player_id)["nickname"])
@@ -982,7 +1000,8 @@ class App(Screens, Arrival, Duty):
         await self._tell_outages(now)
         due = self.store.all(
             "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY id", now)
-        await asyncio.gather(self._end_chases(now), self._end_raids(now), self._pay_offices(now),
+        await asyncio.gather(self._end_chases(now), self._end_raids(now), self._end_fights(now),
+                             self._pay_offices(now),
                              *(self._close(event["id"], now) for event in due))
         await asyncio.gather(*(self._flush(event_id) for event_id in list(self._dirty)))
         now = self.clock()  # the stories may have taken a while
