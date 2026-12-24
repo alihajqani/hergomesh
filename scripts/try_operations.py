@@ -1,6 +1,6 @@
 """Try the referee of operations on real Persian texts before players do.
 
-    python3 scripts/try_operations.py
+    python3 scripts/try_operations.py [--keep answers.json]   # what the model said about each plan
 
 Needs LLM_1_URL, LLM_1_KEY and LLM_1_MODEL, in `.env` or the environment. It sends 45 requests,
 two at a time, and asks again when the free service gives no answer. That takes about ten minutes. The gate: with the same tools, a careful plan must solve more obstacles than
@@ -8,7 +8,9 @@ a lazy one for at least 9 of 10 scenes. When too few scenes were answered to kno
 INCONCLUSIVE: that says something about the service, not about the model. Run it again later.
 """
 
+import argparse
 import asyncio
+import json
 import statistics
 import sys
 import time
@@ -113,12 +115,14 @@ class Patient:
     def __init__(self, new_referee, tries=3, pause=15):
         self.new_referee, self.tries, self.pause = new_referee, tries, pause
         self.asked = self.unanswered = 0
+        self.kept = {}  # plan -> the answer to it
 
-    async def ask(self, *args, **options):
+    async def ask(self, prompt, facts, *args, **options):
         for left in reversed(range(self.tries)):
             self.asked += 1
-            answer = await self.new_referee().ask(*args, **options)
+            answer = await self.new_referee().ask(prompt, facts, *args, **options)
             if answer:
+                self.kept[facts.get("plan")] = answer
                 return answer
             self.unanswered += 1
             if left:
@@ -248,11 +252,17 @@ async def run(referee, out=print) -> str:
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--keep", type=Path)
+    keep = parser.parse_args().keep
     config = load_config()
     if not any(provider.name == "llm1" for provider in config.providers):
         sys.exit("Set LLM_1_URL, LLM_1_KEY and LLM_1_MODEL first (see .env.example). Nothing was sent.")
     patient = Patient(lambda: Referee(config.providers))
     result = asyncio.run(run(patient))
+    if keep:
+        patient.kept.pop(None, None)
+        keep.write_text(json.dumps(patient.kept, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(f"the service left {patient.unanswered} of {patient.asked} requests without a usable answer")
     print(result)
 

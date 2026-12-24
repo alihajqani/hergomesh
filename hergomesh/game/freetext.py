@@ -4,12 +4,13 @@ The model reads the text, and then the same rules apply as for a button. Energy 
 together with the result, so a crash, a restart or a missing model costs the player nothing.
 """
 
+import random
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from hergomesh import judge
-from hergomesh.game import body, operations, world
+from hergomesh.game import body, operations, tale, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import clean_text
 
@@ -18,13 +19,16 @@ PLAN_LIMIT = 500  # characters
 NEW_SCENES = 3  # for one player in a day
 FREE_TEXTS = 5  # goals and small talk in a day; later ones cost energy, as each one uses the model
 TEXT_SECONDS = 60  # the free service takes from 10 to 50 seconds for the same text
+DOOR_SECONDS = 60
+FINAL_TOKENS = 2000  # a line and an ending for each of six obstacles
+RECENT = 2  # stories that the model must not repeat
 GOAL_SECONDS = 70  # a whole new scene is a long answer
 _PRICE = re.compile("سکه|قیمت|ارزون|گرون|مفت|مجانی")  # the game sets prices, not the model
 
 
 @dataclass
 class Reply:
-    status: str  # started, stepped, offer, early, long_plan, unclear, done, chat, rejected or no_model
+    status: str  # started, stepped, offer, several, early, long_plan, unclear, done, chat, rejected or no_model
     text: str = ""
     job: object = None
     new: bool = False  # this scene is new in the city
@@ -33,6 +37,8 @@ class Reply:
     step: object = None
     training: object = None
     result: object = None
+    moves: list = None
+    code: str = ""  # of several moves: why this one was refused
 
 
 @contextmanager
@@ -150,19 +156,36 @@ def _priceless(text) -> str:
     return "" if _PRICE.search(text) else text
 
 
+def _colour(store, player_id) -> dict:
+    """What keeps stories apart: something the code brings in, and what was told lately."""
+    rows = store.all("SELECT story FROM actions WHERE player_id=? AND hidden=0 ORDER BY id DESC LIMIT ?",
+                     player_id, RECENT)
+    return {"spice": random.choice(judge.SPICES), "recent": [row["story"][:400] for row in rows]}
+
+
+def _new_or_known(store, wanted, coins):
+    """The thing of this name; a new one that the player cannot pay stays out of the city."""
+    known = world.find_thing(store, wanted["type"], wanted["name"])
+    if not known and coins < world.COSTS[wanted["cost"]]:
+        raise Refused("no_coins")
+    return known or world.thing(store, world.add_thing(store, *wanted.values()))
+
+
+def _note(store, job, thing, data):
+    """Keep what the text said about this thing; returns the player's name for it."""
+    alias = operations.remember(store, job, thing["id"], data["alias"], place=data["obstacle"])
+    operations.remember(store, job, thing["id"], line=_renamed(_priceless(data["success_text"]), thing, alias))
+    return alias
+
+
 def _offer(store, job, data) -> Reply:
     """A thing to buy by text is only shown with its price; the player buys it with a button."""
-    wanted, alias = data["thing"], data["alias"]
-    known = world.find_thing(store, wanted["type"], wanted["name"])
+    known = world.find_thing(store, data["thing"]["type"], data["thing"]["name"])
     if known and f"t{known['id']}" in operations.have(store, job):
         raise Refused("have_it")
-    if not known and store.player(job.player_id)["coins"] < world.COSTS[wanted["cost"]]:
-        raise Refused("no_coins")  # a new thing that no one can buy stays out of the city
     with store.tx():
-        thing = known or world.thing(store, world.add_thing(store, *wanted.values()))
-        alias = operations.remember(store, job, thing["id"], alias)
-        operations.remember(store, job, thing["id"],
-                            line=_renamed(_priceless(data["success_text"]), thing, alias))
+        thing = _new_or_known(store, data["thing"], store.player(job.player_id)["coins"])
+        alias = _note(store, job, thing, data)
     return Reply("offer", _renamed(_priceless(data["reply"]), thing, alias), move="buy",
                  thing=operations.named(job, thing))
 
@@ -203,7 +226,8 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
         "have": [f"{thing['alias']} ({thing['name']})" if "alias" in thing else thing["name"]
                  for thing in _has(store, job)],
         "things": world.names(store, text),
-        "market": [thing["name"] for thing in operations.shelf(store, job)]}
+        "market": [thing["name"] for thing in operations.shelf(store, job)],
+        **({"last_story": job.story} if job.story else {}), **_colour(store, player_id)}
     with busy(store, player_id):
         answer = await referee.ask(judge.STEP_PROMPT, facts, judge.parse_step(job.seen, text), timeout=TEXT_SECONDS,
                                    task="خوندن قدم")
@@ -221,13 +245,26 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
         return Reply("early", job=operations.keep_plan(store, player_id, text, now))
     if data["move"] == "none":
         return _chat(store, player_id, data["reply"], now)
-    if data["thing"] and world.is_skill(store, data["thing"]["type"], data["thing"]["name"]):
+    moves = [move for move in ({k: v for k, v in data.items() if k != "more"}, *data["more"])
+             if not (move["thing"] and world.is_skill(store, move["thing"]["type"], move["thing"]["name"]))]
+    if not moves:
         return Reply("unclear")  # a misread text; the player pays nothing for it
+    if len(moves) > 1:
+        if _working(store, player_id, now).id != job.id:
+            raise Refused("old_plan")
+        return Reply("several", job=operations.keep_moves(store, player_id, moves, now), moves=moves)
+    data = moves[0]
     if data["move"] == "buy":
         mine = _working(store, player_id, now)  # a button may have changed the job meanwhile
         if mine.id != job.id:
             raise Refused("old_plan")
         return _offer(store, mine, data)
+    return await _move(store, player_id, data, clock, rng, throw)
+
+
+async def _move(store, player_id, data, clock, rng, throw) -> Reply:
+    """Scout, get or train, as the model read it."""
+    now = clock()
     reply = Reply("stepped", data["success_text"], move=data["move"])
     dice, known = None, None
     if reply.move == "scout":
@@ -244,7 +281,7 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
             reply.thing = world.thing(store, thing_id)
             if data["alias"]:
                 mine = _working(store, player_id, now)
-                operations.remember(store, mine, thing_id, data["alias"])
+                operations.remember(store, mine, thing_id, data["alias"], place=data["obstacle"])
                 known_as, reply.thing = reply.thing, operations.named(mine, reply.thing)
                 for ending in ("success_text", "fail_text"):
                     data[ending] = _renamed(data[ending], known_as, data["alias"])
@@ -255,8 +292,6 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
             reply.step = operations.grab(store, player_id, thing_id, now, rng, dice)
             if not known and not reply.step.ok:
                 operations.forget(store, player_id, thing_id, now)
-        elif reply.move == "buy":
-            operations.buy(store, player_id, thing_id, now)
         else:
             reply.training = body.train(store, player_id, thing_id, now)
             operations.touch(store, player_id, now)
@@ -265,12 +300,67 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
     return reply
 
 
-async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw, written):
-    """Show the odds, roll and carry out the plan."""
+def _purchase(store, player_id, data, now) -> Reply:
+    """Buy at once: the player has seen the price in a list."""
+    with store.tx():  # a new thing stays in the city only if it is paid for
+        thing = _new_or_known(store, data["thing"], store.player(player_id)["coins"])
+        _note(store, _working(store, player_id, now), thing, data)
+        return Reply("stepped", move="buy", thing=operations.buy(store, player_id, thing["id"], now))
+
+
+async def do_all(store, player_id, job_id, number, clock, rng, throw=None) -> list:
+    """Carry out the moves behind a button, one after another, until one is refused or ends in jail."""
+    done = []
+    for data in operations.take_moves(store, player_id, job_id, number, clock()):
+        try:
+            done.append(_purchase(store, player_id, data, clock()) if data["move"] == "buy" else
+                        await _move(store, player_id, data, clock, rng, throw))
+        except Refused as refused:
+            done.append(Reply("refused", move=data["move"], code=refused.code))
+            break
+        if done[-1].step and done[-1].step.jailed:
+            break
+    return done
+
+
+async def door(store, referee, player_id, result, plan, clock):
+    """Somebody from the story writes to a player who lost: a new way past the first obstacle that
+    the plan did not solve. None without a model, or when there is nothing to open."""
+    job = operations.current(store, player_id, clock())
+    if not job or job.state != "open" or job.doors >= operations.DOORS:
+        return None
+    places = [i for i, mark in enumerate(result.marks)
+              if mark.state != "solved" and not world.trained(job.card["obstacles"][i])]
+    index = result.broke if result.broke in places else next(iter(places), None)
+    if index is None:
+        return None
+    obstacle = job.card["obstacles"][index]
+    answer = await referee.ask(judge.DOOR_PROMPT, {
+        "player": store.player(player_id)["nickname"],
+        "scene": {"title": job.card["title"], "line": job.card["line"], "who": job.card.get("who")},
+        "broke_at": obstacle["name"], "last_story": result.story, "plan": plan,
+        "known": [s["text"] for s in obstacle["solutions"] if s["type"] == "secret"],
+        **_colour(store, player_id)}, judge.parse_door, timeout=DOOR_SECONDS, task="پیام بعد از باخت")
+    if not answer or not answer[0]["allowed"]:
+        return None
+    opened = operations.open_door(store, player_id, job.id, index, answer[0]["secret"], clock())
+    return (answer[0] | {"obstacle": obstacle["name"]}) if opened else None
+
+
+async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw, written, beats=None):
+    """Show the odds, roll and carry out the plan. A story in `beats` starts above the dice."""
     odds = operations.plan_odds(store, player_id, claims, idea, clock())
-    dice = await throw_dice(store, player_id, throw, odds)
     near = judge.near_ending(store.player(player_id)["nickname"])
-    return operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice, near, written)
+    obstacles = operations.current(store, player_id, clock()).card["obstacles"]
+    getaway = {index for index, obstacle in enumerate(obstacles) if obstacle.get("getaway")}
+    telling = tale.tell(beats, odds.marks, near, getaway) if beats else tale.Telling()
+    if beats:
+        odds.open, odds.told = telling.open, telling.told
+        endings, near = (telling.win, telling.lose), telling.near
+    dice = await throw_dice(store, player_id, throw, odds)
+    result = operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice, near, written)
+    result.before, result.broke = telling.before, telling.turn
+    return result
 
 
 async def by_hand(store, player_id, clock, rng, throw=None, written=False):
@@ -299,9 +389,10 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
         "player": store.player(player_id)["nickname"], "plan": text,
         "scene": {"title": job.card["title"], "line": job.card["line"], "who": job.card.get("who")},
         "obstacles": [{"n": i + 1, "name": o["name"]} for i, o in enumerate(job.card["obstacles"])],
-        "have": _has(store, job)}
+        "have": _has(store, job), **_colour(store, player_id)}
     with busy(store, player_id):
         answer = await referee.ask(judge.FINAL_PROMPT, facts, judge.parse_final(text), timeout=TEXT_SECONDS,
+                                   max_tokens=FINAL_TOKENS,
                                    task="داوری نقشه‌ی آخر")
     now = clock()
     if not answer:
@@ -315,7 +406,8 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
     claims = _claims(store, job, data["uses"])
     return Reply("done", result=await _go(
         store, player_id, claims, operations.best_idea(store, job, claims, data["ideas"]),
-        (data["success_text"], data["fail_text"]), layer, clock, rng, throw, written=True))
+        (data.get("success_text"), data.get("fail_text")), layer, clock, rng, throw, written=True,
+        beats=data["tale"]))
 
 
 async def _flee(store, job, idea, endings, layer, clock, rng, throw):

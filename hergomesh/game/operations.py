@@ -25,6 +25,7 @@ RUN_CHANCE, RUN_BREATH, RUN_RIDE, RUN_IDEA, RUN_MAX = 35, 10, 20, 10, 85
 WRITTEN_BONUS = 10  # percent more coins for a written plan; coins, as two dice move in big steps
 UNLISTED_SKILL = 2  # the level a skill needs where the scene does not mention it
 DECOYS = 4
+DOORS = 2  # ways that a job can get from outside after a loss
 
 
 @dataclass
@@ -43,7 +44,11 @@ class Job:
     chase: dict | None = None
     early: str | None = None  # a whole plan that came as a step, waiting for its button
     plans: int = 0  # how many such plans came, so that an old button is known
-    offers: dict = field(default_factory=dict)  # thing id -> the player's name for it, and a story
+    offers: dict = field(default_factory=dict)  # thing id -> the player's name for it, a story, its obstacle
+    todo: list = field(default_factory=list)  # several moves of one text, waiting for their button
+    lists: int = 0  # how many such lists came, so that an old button is known
+    story: str | None = None  # how the last lost plan ended
+    doors: int = 0
 
 
 @dataclass
@@ -94,6 +99,8 @@ class Result:
     near: bool = False  # a full plan that missed by one: the player carries the loot into a chase
     bonus: int = 0  # the part of the reward that a written plan added
     door: Lead | None = None  # what a lost plan gave away, for the next try
+    before: str = ""  # the part of the story that was told above the dice
+    broke: int | None = None  # the obstacle where the story turned
 
 
 # ---- jobs in the database
@@ -106,7 +113,7 @@ def _job(row) -> Job:
 def _data(job) -> str:
     return json.dumps({name: getattr(job, name) for name in
                        ("card", "seen", "found", "hints", "helpers", "steps", "chase", "early", "plans",
-                        "offers")},
+                        "offers", "todo", "lists", "story", "doors")},
                       ensure_ascii=False)
 
 
@@ -182,6 +189,40 @@ def early_plan(store, player_id, job_id, number, now) -> str:
     return job.early
 
 
+def keep_moves(store, player_id, moves, now) -> Job:
+    """Keep several moves of one text until the player says yes; costs nothing."""
+    job = _open(store, player_id, now)
+    job.todo, job.lists = moves, job.lists + 1
+    _save(store, job)
+    return job
+
+
+def take_moves(store, player_id, job_id, number, now) -> list:
+    """The moves behind a button, once."""
+    job = _open(store, player_id, now)
+    if (job.id, job.lists) != (job_id, number) or not job.todo:
+        raise Refused("old_plan")
+    moves, job.todo = job.todo, []
+    _save(store, job)
+    return moves
+
+
+def open_door(store, player_id, job_id, index, secret, now) -> bool:
+    """Add a way past this obstacle to this job alone. False when the job went on without it, has
+    had its doors, or knows this way."""
+    job = current(store, player_id, now)
+    if not job or job.id != job_id or job.state != "open" or job.doors >= DOORS:
+        return False
+    solutions = job.card["obstacles"][index]["solutions"]
+    if any(s["type"] == "secret" and world.key(s["text"]) == world.key(secret) for s in solutions):
+        return False
+    solutions.append({"type": "secret", "text": secret})
+    job.found.append(f"s{index}.{len(solutions) - 1}")
+    job.doors += 1
+    _save(store, job)
+    return True
+
+
 def drop(store, player_id, now):
     job = current(store, player_id, now)
     if not job:
@@ -193,7 +234,7 @@ def drop(store, player_id, now):
 
 # ---- what the player has
 
-def remember(store, job, thing_id, alias=None, line=None) -> str | None:
+def remember(store, job, thing_id, alias=None, line=None, place=None) -> str | None:
     """Keep what the player calls a thing, and the story to tell when they buy it. What is not
     given stays as it was; returns the name in use."""
     offer = job.offers.setdefault(str(thing_id), {})
@@ -201,6 +242,8 @@ def remember(store, job, thing_id, alias=None, line=None) -> str | None:
         offer["alias"] = alias
     if line is not None:
         offer["line"] = line
+    if place is not None:
+        offer["place"] = place  # the obstacle that the player wants it for
     _save(store, job)
     return offer.get("alias")
 
@@ -565,6 +608,7 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
                 result.penalty = "jail"
                 _jail(store, player_id, now)
             result.door = _door(store, job, marks)
+            job.story = result.story
             _save(store, job)
             _record(store, job, result, now)
             return result
@@ -630,7 +674,8 @@ def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
         rolled = dice or roll(rng)
         result = Result(odds.chance, odds.need, rolled, True, "", layer, reward=job.chase["reward"],
                         caught=not won(rolled, odds.need), bonus=job.chase.get("bonus", 0))
-        result.story = f"{job.chase['story']}\n{endings[result.caught]}"
+        result.before = job.chase["story"]  # the player has read it
+        result.story = f"{result.before}\n{endings[result.caught]}"
         if result.caught:
             result.penalty = "jail"
             _jail(store, job.player_id, now)

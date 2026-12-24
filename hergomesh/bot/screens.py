@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 BUTTONS = {"scene": (int,), "card": (), "scout": (), "gym": (), "train": (int,), "coach": (int,),
            "shop": (), "item": (int,), "buy": (int,), "grab": (int,), "go": (), "went": (), "run": (),
-           "drop": (), "flag": (int,), "early": (int, int), "cell": (str,)}
+           "drop": (), "flag": (int,), "early": (int, int), "all": (int, int), "cell": (str,)}
 OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
 
 
@@ -291,6 +291,39 @@ class Screens:
         text = operations.early_plan(self.store, player_id, job_id, number, self.clock())
         return Popup(after=self._free_text(tap.chat_id, tap.player, text, final=True))
 
+    async def _on_all(self, tap, job_id, number):
+        """Carry out the several moves that the player wrote in one text."""
+        player_id = tap.player["id"]
+        if player_id in self.store.busy:
+            raise Refused("busy")
+        job = self._open_job(player_id)
+        check_free(self.store.player(player_id), self.clock())
+        if (job.id, job.lists) != (job_id, number) or not job.todo:
+            raise Refused("old_plan")
+        return Popup(after=self._do_all(tap.chat_id, player_id, job_id, number))
+
+    async def _do_all(self, tg_id, player_id, job_id, number):
+        try:
+            done = await freetext.do_all(self.store, player_id, job_id, number, self.clock, self.rng,
+                                         self._thrower(tg_id, None, texts.step_rolling))
+        except Refused as refused:
+            await self._send(tg_id, texts.REFUSED[refused.code])
+            return
+        for reply in done:
+            if reply.move in ("scout", "train") and reply.status == "stepped":
+                self._daily_progress(player_id, reply.move)
+        jailed = self.store.player(player_id)["jail_until"] > self.clock()
+        await self._show_card(tg_id, None, self._job(player_id), "\n\n".join(map(texts.reply_note, done)),
+                              self._escape_rows(player_id) if jailed else ())
+
+    async def _knock(self, tg_id, player_id, result, plan):
+        """After a loss somebody from the story may write, some seconds later."""
+        if result.success:
+            return
+        knock = await freetext.door(self.store, self.referee, player_id, result, plan, self.clock)
+        if knock:
+            await self._send(tg_id, texts.door(knock), ((Button(texts.BUTTON_CARD, "card"),),))
+
     async def _on_went(self, tap):
         player_id = tap.player["id"]
         if player_id in self.store.busy:
@@ -320,6 +353,8 @@ class Screens:
             await self._send(tg_id, texts.REFUSED[refused.code])
             return
         await self._show_result(tg_id, None, player_id, result, fleeing)
+        if not fleeing:
+            await self._knock(tg_id, player_id, result, "")
 
     async def _show_result(self, tg_id, message_id, player_id, result, fleeing=False):
         """What happened, under the dice."""
@@ -348,6 +383,13 @@ class Screens:
                 continue  # another tick got here while this one was sending
             await self._play(player["tg_id"], player["id"], lambda throw: freetext.run(
                 self.store, job, self.clock, self.rng, throw), fleeing=True, before=f"{texts.TOO_LATE}\n\n")
+
+    def _cost(self, move):
+        """What a move of a list costs in coins, by the price of the city."""
+        if move["move"] != "buy":
+            return 0
+        known = world.find_thing(self.store, move["thing"]["type"], move["thing"]["name"])
+        return world.COSTS[known["cost"] if known else move["thing"]["cost"]]
 
     # ---- free text
 
@@ -384,6 +426,17 @@ class Screens:
         stats.seen(self.store, player_id, self.clock())
         if reply.status == "done":
             await self._show_result(tg_id, message_id, player_id, reply.result, fleeing)
+            if not fleeing:
+                await self._knock(tg_id, player_id, reply.result, text)
+        elif reply.status == "several":
+            costs = [self._cost(move) for move in reply.moves]
+            for move in reply.moves:
+                place = move["obstacle"]
+                move["about"] = reply.job.card["obstacles"][place]["name"] if place is not None else ""
+            await self._finish(tg_id, message_id, texts.several(
+                reply.moves, costs, self.store.player(player_id)["coins"]), (
+                (Button(texts.BUTTON_ALL, f"all:{reply.job.id}:{reply.job.lists}"),),
+                (Button(texts.BUTTON_CARD, "card"),)))
         elif reply.status == "no_model":
             note = texts.NO_MODEL_FINAL if final and not fleeing else None
             await self._no_model(tg_id, message_id, player_id, note)

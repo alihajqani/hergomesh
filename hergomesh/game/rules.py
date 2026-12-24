@@ -136,6 +136,8 @@ class Odds:
     level: int = 0  # the difficulty that the referee gave a quick plan
     move: str = ""  # a step: scout or get
     about: str = ""  # what the step is about, so that the player sees how a text was understood
+    open: str = ""  # the start of a story that is told in beats
+    told: dict = field(default_factory=dict)  # obstacle -> the beat that is told above the dice
 
     @property
     def chance(self) -> int:

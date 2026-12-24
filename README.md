@@ -51,7 +51,9 @@ Smaller trials, on a city that lives only in memory:
 ```bash
 python3 scripts/try_early.py    # which texts does the model read as a whole plan?
 python3 scripts/try_scenes.py   # careful and lazy plans for the five scenes of the first trial
+python3 scripts/try_stories.py  # stories of two versions side by side, without saying which is which
 python3 scripts/try_names.py    # does the model keep the names that players give to people and tools?
+python3 scripts/try_moves.py    # does it find every move in one text, and what does a loss open?
 python3 scripts/try_speed.py    # how long do five game requests take, with this key and model?
 ```
 

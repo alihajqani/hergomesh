@@ -521,6 +521,7 @@ BUTTON_GRAB = f"🥷 کش برو (شانس {fa(odds(needed(GRAB_CHANCE)))}٪)"
 BUTTON_WENT = "⚡ بی‌نوشتن برو"
 BUTTON_RUN = "🏃 فقط بدو!"
 BUTTON_EARLY = "🎬 همینو اجرا کن"
+BUTTON_ALL = "✅ همه‌ش رو انجام بده"
 BUTTON_CELL_TALK = "🤫 گپ با هم‌سلولی"
 BUTTON_CELL_TRAIN = "💪 شنا رفتن تو سلول"
 
@@ -536,6 +537,7 @@ NO_MODEL_FINAL = ("داور نتونست نقشه‌ت رو بخونه؛ این 
                   "تاسی هم نریختیم.")
 UNCLEAR = ("🤔 درست نفهمیدم می‌خوای چی‌کار کنی و چیزی ازت کم نشد. یه جور دیگه بنویس؛ مثلاً "
            "«ممد قفل‌ساز رو استخدام می‌کنم» یا «یه نردبون جور می‌کنم».")
+NOT_ALL = "سکه‌ت به همه‌ش نمی‌رسه؛ به ترتیب می‌رم جلو و هرجا نشد وامی‌ستم."
 CHASE_REJECTED = "داور این متن رو قبول نکرد. پلیس هنوز دنبالته؛ یه جور دیگه بنویس!"
 TOO_LATE = "⏰ دیر جنبیدی و مجبور شدی بی‌نقشه بدویی."
 WRITTEN_OFFER = f"✍️ اگه خودت بنویسی و ببری، {fa(WRITTEN_BONUS)}٪ سکه‌ی بیشتر می‌گیری."
@@ -584,6 +586,11 @@ def card(job, claims, have, names, coins, energy):
         if f"t{solution['id']}" not in have:
             need = f" (سطح {fa(solution['level'])})" if solution["type"] == "skill" else ""
             hints.setdefault(obstacle, []).append(names[solution["id"]] + need)
+    brought = {}  # obstacle -> what the player got for it, although the scene does not list it
+    for ref, thing in have.items():
+        place = job.offers.get(ref[1:], {}).get("place") if ref[0] == "t" else None
+        if place in job.seen and place not in claims and ref not in claims.values() and thing["type"] != "skill":
+            brought.setdefault(place, {})[ref] = called(thing)
     for index in job.seen:
         obstacle = scene["obstacles"][index]
         name = obstacle["name"]
@@ -594,6 +601,8 @@ def card(job, claims, have, names, coins, energy):
             if all(s["type"] == "skill" for s in obstacle["solutions"]):
                 needs = " یا ".join(f"{names[s['id']]} سطح {fa(s['level'])}" for s in obstacle["solutions"])
                 lines.append(f"     💪 فقط با تمرین تو باشگاه: {needs}")
+            elif index in brought:
+                lines.append(f"     🎒 «{'» و «'.join(brought[index].values())}» رو برای این آوردی؛ تو نقشه‌ت بگو چی‌کار می‌کنه.")
             elif index in hints:
                 lines.append(f"     💡 می‌گن با این می‌شه: {'، '.join(hints[index])}")
     if len(job.seen) < len(scene["obstacles"]):
@@ -601,7 +610,8 @@ def card(job, claims, have, names, coins, energy):
     if claims:
         lines += ["", TICK_MEANS]
     spare = [called(thing) for ref, thing in have.items()
-             if thing["type"] in ("tool", "helper") and ref not in claims.values()]
+             if thing["type"] in ("tool", "helper") and ref not in claims.values()
+             and not any(ref in things for things in brought.values())]
     if spare:
         lines += ["", f"🎒 همراهته: {'، '.join(spare)}. اگه به درد مانعی می‌خوره، موقع اجرا تو نقشه‌ت بنویس."]
     secrets = [have[ref]["name"] for ref in job.found]
@@ -655,12 +665,38 @@ def coached(name, level):
     return f"💪 با مربی، {name} رفت روی سطح {fa(level)}!"
 
 
+def several(moves, costs, coins):
+    """How the game understood a text with several moves, before anything happens. `costs` holds
+    the price of each move in coins."""
+    lines = [f"📝 فهمیدم {fa(len(moves))} تا کار می‌خوای بکنی:"]
+    for number, (move, cost) in enumerate(zip(moves, costs), 1):
+        name = move["alias"] or (move["thing"] or {}).get("name")
+        verb = "استخدام" if move["thing"] and move["thing"]["type"] == "helper" else "خریدن"
+        about = f"خبر گرفتن از «{move['about']}»" if move.get("about") else "شناسایی"
+        lines.append(f"{fa(number)}. " + {
+            "buy": f"🛒 {verb} «{name}» ({fa(cost)} سکه)", "get": f"🥷 مفتی جور کردن «{name}» (شانسی)",
+            "scout": f"🔍 {about} (شانسی)", "train": f"🏋️ تمرین {name}"}[move["move"]])
+    lines += ["", f"روی هم {fa(len(moves) * STEP_COST)} انرژی" + (f" و {fa(sum(costs))} سکه." if sum(costs) else ".")]
+    if coins < sum(costs):
+        lines.append(NOT_ALL)
+    return "\n".join([*lines, "اگه منظورت این نبود، یه جور دیگه بنویس."])
+
+
+def door(knock):
+    return (f"📱 یه پیام از {knock['from']}:\n«{knock['message']}»\n\n"
+            f"🗝 یه راه تازه برای «{knock['obstacle']}»:\n{knock['secret']}\n"
+            "تو نقشه‌ی بعدیت ازش استفاده کن.")
+
+
 def reply_note(reply):
     """What came out of a text: the story of the model, then the facts of the game."""
+    if reply.status == "refused":
+        return f"⏹ {REFUSED[reply.code]}"
     if reply.status == "started":
         return NEW_SCENE if reply.new else ""
     fact = (finding(reply.step) if reply.move == "scout" else
             grabbed(reply.thing, reply.step) if reply.move == "get" else
+            bought(reply.thing) if reply.move == "buy" else
             trained(reply.thing["name"], reply.training))
     return f"{reply.text}\n{fact}".strip()
 
@@ -716,13 +752,20 @@ def buy_button(thing):
 
 
 def _mark_lines(result):
+    """Each obstacle and how it goes, with its beat of the story when that is told already."""
+    told = list(result.told)  # in the order of the story
+
+    def place(item):
+        return told.index(item[0]) if item[0] in told else len(told)
     ends = {"solved": " ({})", "weak": " ({} هنوز کافی نیست)", "idea": " (فکر بکر، نصفه)", "open": ""}
     return "\n".join(f"{_MARKS[mark.state]} {mark.name}{ends[mark.state].format(mark.how)}"
-                     for mark in result.marks)
+                     + (f"\n     {result.told[index]}" if index in result.told else "")
+                     for index, mark in sorted(enumerate(result.marks), key=place))
 
 
 def operation_rolling(result):
-    return f"{_mark_lines(result)}\n\nشانست {fa(result.chance)}٪ شد.\n{throw(result.need)}"
+    start = f"🎬 {result.open}\n\n" if result.open else ""
+    return f"{start}{_mark_lines(result)}\n\nشانست {fa(result.chance)}٪ شد.\n{throw(result.need)}"
 
 
 def _dice(result):
@@ -752,20 +795,28 @@ def cell_train(result):
     return f"💪 تا نگهبان برگرده، کف سلول شنا رفتی.\n{trained('زور', result)}"
 
 
+def _rest(result):
+    """The part of the story that the player has not read above the dice."""
+    return result.story.removeprefix(result.before).strip() or result.story
+
+
 def operation_result(result):
     # the obstacles are in the message above the dice
     sign = "😬 " if result.near else "✅ " if result.success else "❌ "
-    lines = [_dice(result), "", sign + result.story, ""]
+    lines = [_dice(result), "", sign + _rest(result), ""]
     if result.near:
         lines += [f"نقشه‌ت فقط یه امتیاز کم آورد و پلیس بو برد! ولی کیسه با {fa(result.reward)} سکه دستته.",
                   "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
     elif result.chase:
-        left = next(mark.name for mark in result.marks if mark.state != "solved")
+        left = (result.marks[result.broke] if result.broke is not None else
+                next(mark for mark in result.marks if mark.state != "solved")).name
         lines += [f"💰 کیسه با {fa(result.reward)} سکه دستته، ولی از پس این برنیومدی: {left}.",
                   "🚨 پلیس دنبالته! ۱۰ دقیقه وقت داری بنویسی چطور در می‌ری."]
     elif result.success:
         lines.append(_paid(result))
     else:
+        if result.broke is not None:  # the story alone may leave it open
+            lines.append(f"کار سر این خراب شد: {result.marks[result.broke].name}.")
         if result.penalty:
             lines.append(JAILED)
         lines.append("چیزایی که فهمیدی یادته و کارت هنوز بازه. وسیله‌هایی که بردی از دستت رفت.")
@@ -791,7 +842,7 @@ def flee_rolling(result):
 
 
 def flee_result(result):
-    lines = [_dice(result), "", ("🚨 " if result.caught else "✅ ") + result.story, ""]
+    lines = [_dice(result), "", ("🚨 " if result.caught else "✅ ") + _rest(result), ""]
     if result.caught:
         lines.append("نصف پول رو پلیس برداشت.")
     lines.append(_paid(result))

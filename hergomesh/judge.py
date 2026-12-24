@@ -14,6 +14,17 @@ from hergomesh.referee import REFUSED, VOICE, read_json, ready_made
 MOVES = {"scout": (), "get": ("tool",), "buy": ("tool", "helper"), "train": ("skill",), "none": ()}
 REPLY_LIMIT = 300  # characters
 ALIAS_LIMIT = 30
+LINE_LIMIT = 200  # characters of one beat of a story
+END_LIMIT = 320  # and of an ending
+MOVES_AT_ONCE = 3
+# A model comes back to the same images. The code brings one of these, so that no two stories
+# start from the same place.
+SPICES = ("یه عروسی دو کوچه اون‌ورتر", "برق محل که یه لحظه می‌ره", "پیرزنی که از پنجره نگاه می‌کنه",
+          "گربه‌ای که دنبال آدم راه افتاده", "کفشی که صدا می‌ده", "بارون بی‌موقع", "وانت سبزی‌فروش",
+          "بچه‌ای که همه‌چی رو بلند می‌گه", "آسانسوری که گیر می‌کنه", "کسی که آدم رو با یکی دیگه اشتباه گرفته",
+          "بوی قورمه‌سبزی", "ساعتی که عقبه", "دسته‌کلیدی که زیادی کلید داره", "یه قرار خواستگاری همون دور و بر",
+          "رادیویی که گزارش فوتبال می‌ده", "یه خروس که وقت‌نشناسه", "نایلون پرتقالی که پاره می‌شه",
+          "یه فامیل دور که سر می‌رسه", "دوچرخه‌ای که زنجیرش افتاده", "تابلویی که یه حرفش سوخته")
 
 _RULES = """تو «داور» یه بازی متنی فارسی هستی که تو یه شهر خیالی پر از هرج‌ومرج می‌گذره؛ منصف، واقع‌بین و شوخ.
 واقع‌بین یعنی مثل یه فیلم سرقت خوب: کار بی‌آمادگی شکست می‌خوره و نقشه‌ی دقیق جواب می‌ده. نه سخت‌گیر باش، نه دست‌ودل‌باز.
@@ -60,13 +71,15 @@ plan وقتی true ـه که متن خودِ انجام کار رو تعریف �
 وقتی بازیکن از یه آدم حرف می‌زنه که باهاش بیاد یا کمکش کنه («ممد سگ‌دست رو می‌برم»، «داداشم هم میاد»)، هم‌دست می‌خواد: move رو buy بذار و thing رو helper، حتی اگه نگفته کارش چیه. از رو مانعی که گفته، نزدیک‌ترین helper رو انتخاب کن. مهارت‌ها هیچ‌وقت tool یا helper نیستن.
 اگه بازیکن برای اون آدم یا وسیله اسم خودش رو گذاشته («ممد تیزدست»، «وانت پسرخاله‌م»)، همون رو حرف‌به‌حرف از متنش تو alias بذار و تو همه‌ی متن‌ها فقط با همون اسم صداش کن؛ وگرنه alias رو null بذار. alias و thing یه نفرن، نه دو نفر: وقتی alias داری، اسم thing رو تو هیچ متنی نیار.
 برای buy تو reply یه جمله‌ی بامزه درباره‌ی همون آدم یا وسیله بگو؛ از قیمت حرف نزن، بازی خودش می‌گه.
-اگه چند قدم رو با هم نوشته، فقط اولی رو بگیر.
+بازیکن خیلی وقت‌ها چند قدم رو با هم می‌نویسه. تا سه تاشون رو به همون ترتیب تو moves بذار و هیچ‌کدوم رو جا ننداز؛ یه قدم هم که بود، همون یکی تو moves می‌ره. اگه move ـش none ـه، moves رو [] بذار و جوابت رو تو reply بیرون moves بنویس.
+کسی که خودش مانعه (مثل سروانی که پشت میزه) هم‌دست نمی‌شه: پول دادن یا نرم کردنش یعنی scout روی همون مانع.
+اگه last_story داری و بازیکن به چیزی از توش اشاره کرد (یه آدم، یه جا، یه حرف)، ادامه‌ی همون ماجراست: جدی بگیرش و هیچ‌وقت نگو ولش کن.
 """ + _ENDINGS + """
 success_text فقط خود کار رو تعریف کنه، با یه جزئیات بامزه از متن بازیکن. تو نمی‌دونی چی پیدا می‌شه؛ بازی بلافاصله بعد از متن تو خودش می‌گه. پس برای scout هیچ ساعت، عادت، ضعف، آدم یا جایی رو به‌عنوان کشف نگو و متن رو درست قبل از کشف تموم کن.
 بد (برای scout): «دید نگهبان ساعت دو می‌ره چایی بخوره.» خوب: «دو تا استکان چای قندپهلو خورد و اون‌قدر گپ زد که بالاخره یه چیزی از دهن آبدارچی پرید.»
 برای get فقط جور شدن خود وسیله رو تعریف کن؛ نگو باهاش مانعی حل شد یا چیزی برده شد، چون کار اصلی هنوز مونده.
 fail_text بگه چرا این بار نشد (لو رفت، طرف شک کرد، یارو نیومد).
-شکل جواب: {"allowed": true, "move": "scout", "plan": false, "obstacle": 2, "thing": null, "alias": null, "reply": "", "success_text": "...", "fail_text": "..."}"""
+شکل جواب: {"allowed": true, "plan": false, "moves": [{"move": "scout", "obstacle": 2, "thing": null, "alias": null, "reply": "", "success_text": "...", "fail_text": "..."}], "reply": ""}"""
 
 FINAL_PROMPT = _RULES + """
 
@@ -80,9 +93,17 @@ FINAL_PROMPT = _RULES + """
 - نقشه‌ی تنبل مثل «می‌رم تو و پول‌ها رو برمی‌دارم» هیچ مانعی رو حل نمی‌کنه و uses اون [] ـه، هرچقدر هم have پر باشه.
 - تو ideas برای هر مانعی که بازیکن با یه ترفند زرنگانه و شدنی یا یه چیز پیش‌پاافتاده از پسش براومده، نه با have، یه مورد بذار: {"obstacle": شماره‌ی مانع, "words": چند کلمه‌ی حرف‌به‌حرف از plan}. مثلاً دونه پاشیدن که مرغ ساکت بشه، قل دادن بار سنگین روی چندتا چوب گرد، یا بردن بار تو چند نوبت. برای این‌ها تو uses مهارت نذار.
 - این‌ها ترفند زرنگانه نیستن: «یواشکی رد می‌شم»، «می‌زنمش»، قدرت جادویی، یا داشتن وسیله‌ای که باید خریدش (کلید، موتور، لباس نگهبان) و تو have نیست. اگه ترفندی نبود، ideas اون [] ـه.
-""" + _ENDINGS + """
-success_text نقشه‌ی خود بازیکن رو با یه جزئیات بامزه و غافلگیرکننده تعریف کنه. fail_text یه اتفاق باورپذیر باشه، بهتر از مانعی که حل نشده؛ چیزی رو که بازیکن داشته و ازش استفاده کرده انکار نکنه («یادش رفت سوسک بیاره» وقتی آورده غلطه)، تقصیر رو بنداز گردن بدشانسی یا یه جزئیات کوچیک.
-شکل جواب: {"allowed": true, "uses": [{"obstacle": 1, "with": "t5", "words": "با نردبون می‌رم بالا"}], "ideas": [{"obstacle": 3, "words": "بشکه رو قل می‌دم"}], "success_text": "...", "fail_text": "..."}"""
+
+بعد از داوری، تعریف کن. تو نمی‌دونی کار می‌گیره یا نه؛ بازی از تیکه‌های تو داستان رو می‌چینه: اول open، بعد win مانع‌ها پشت سر هم، بعد تاس، و آخر فقط یکی از پایان‌ها (end، noisy یا lose همون مانع).
+برای تک‌تک مانع‌ها یه مورد تو lines بذار، حتی اگه نقشه حلش نکرده. ترتیب lines ترتیب اتفاق‌هاست، نه شماره‌ی مانع‌ها: اول تو رفتن، بعد برداشتن، آخر در رفتن. موتور و راه فرار بعد از برداشتن بار میاد.
+- win: یه جمله، حداکثر پونزده کلمه: بازیکن چطور از این یکی رد شد، با همون چیزی که خودش نوشته.
+- lose: یه پایان کامل، دو جمله‌ی کوتاه. جمله‌ی اول: همین‌جا دقیقاً چی خراب شد، یه بدشانسی یا جزئیات کوچیک. جمله‌ی دوم: چی شد که کار از دست رفت و بازیکن دست خالی موند. خواننده باید بفهمه که نشد. نگو زندان رفت، چون بعدش معلوم نیست. چیزی رو که بازیکن آورده انکار نکن («یادش رفت سوسک بیاره» وقتی آورده غلطه).
+- جمله‌ها باید پشت سر هم مثل یه ماجرا خونده بشن، پس اسم بازیکن رو تو همه‌شون تکرار نکن و مانع قبلی رو دوباره تعریف نکن.
+open یه جمله‌ی شروعه: وقت، هوا یا حال بازیکن، با اسم مستعارش.
+end پایان کامله برای وقتی که همه‌چی گرفته، یک یا دو جمله: بازیکن با دست پر رفت، و یه ضربه‌ی آخر. چیزی رو که تو winها گفتی تکرار نکن.
+noisy پایان کامله برای وقتی که کار گرفته ولی نه تمیز، دو جمله‌ی کوتاه: سر اولین مانعی که نقشه حلش نکرده (اگه همه حل شدن، سر آخری) سروصدایی بلند شد، بازیکن با این حال کار رو تموم کرد، ولی پلیس بو برد. نگو گرفتنش یا در رفت.
+عدد سکه و تاس هیچ‌جا نیار.
+شکل جواب: {"allowed": true, "uses": [{"obstacle": 1, "with": "t5", "words": "با نردبون می‌رم بالا"}], "ideas": [{"obstacle": 3, "words": "بشکه رو قل می‌دم"}], "open": "...", "lines": [{"obstacle": 1, "win": "...", "lose": "..."}], "end": "...", "noisy": "..."}"""
 
 CHASE_PROMPT = _RULES + """
 
@@ -91,6 +112,15 @@ idea فقط وقتی true ـه که راهش مشخص، زرنگانه و تو �
 """ + _ENDINGS + """
 success_text یعنی در رفت و fail_text یعنی گرفتنش؛ هر دو ادامه‌ی همون story و همون راه فرار بازیکن باشن.
 شکل جواب: {"allowed": true, "idea": false, "success_text": "...", "fail_text": "..."}"""
+
+DOOR_PROMPT = _RULES + """
+
+کار بازیکن سر مانع broke_at خراب شد. last_story چیزیه که خونده و plan نقشه‌ی خودش. حالا یه نفر از همین شهر یه پیام کوتاه براش می‌فرسته که یه راه تازه جلوی پاش می‌ذاره.
+- پیام از دل last_story دربیاد. اگه توش اسم کسی یا چیزی اومده که هنوز به کار نرفته (یه سرهنگ، یه همسایه، یه کلید)، همون رو باز کن.
+- from: فرستنده، حداکثر چهار کلمه، با یه لقب بامزه. آدمیه که خودش هم از این کار یه نفعی می‌بره. بازیکن، هم‌دست‌هاش و آدم واقعی نباشه.
+- message: حداکثر دو جمله‌ی کوتاه، از زبون خودش و رو به بازیکن. راه رو نشون بده، ولی قول نده که حتماً جواب می‌ده.
+- secret: همون راه تو یه جمله‌ی کوتاه و مشخص، مثل یه ساعت، یه عادت یا یه ضعف، که بازیکن بتونه تو نقشه‌ی بعدیش ازش استفاده کنه: «سرهنگ هر شب ساعت ده سروان رو می‌فرسته دنبال شام». تکرار known نباشه.
+شکل جواب: {"allowed": true, "from": "...", "message": "...", "secret": "..."}"""
 
 _AWAY = ("{actor} پیچید تو کوچه‌پس‌کوچه‌ها و پلیس گمش کرد.",
          "{actor} قاطی جمعیت بازار شد و دیگه کسی ندیدش.",
@@ -177,11 +207,38 @@ def _alias(value, text) -> str | None:
 
 def parse_step(seen, text=""):
     """A parser for the answer to a step; `seen` are the obstacles that the player knows and
-    `text` is what they wrote."""
+    `text` is what they wrote. The first move stands in the answer itself, the others in `more`."""
     def parse(content):
         data = read_json(content)
         if not data["allowed"]:
             return REFUSED
+        listed = data.get("moves")
+        if not isinstance(listed, list):  # one move, without a list around it
+            move = read(data)
+            return move if move is REFUSED else move | {"more": []}
+        rest = {"reply": data.get("reply"), "plan": data.get("plan"), "move": "none"}
+        if not listed or data.get("plan") is True:
+            return read(rest) | {"more": []}
+        moves, known = [], set()
+        for raw in listed:
+            try:
+                move = read(raw if isinstance(raw, dict) else {})
+            except ValueError:
+                continue
+            if move is REFUSED:
+                return REFUSED
+            thing = move["thing"] or {}
+            same = move["move"], thing.get("type"), world.key(thing.get("name", "")), move["obstacle"] if not thing else None
+            if move["move"] != "none" and same not in known:
+                known.add(same)
+                moves.append(move)
+        if not moves:
+            if _reply(data):
+                return read(rest) | {"more": []}
+            raise ValueError("no move makes sense")
+        return moves[0] | {"more": moves[1:MOVES_AT_ONCE]}
+
+    def read(data):
         move, thing = data.get("move"), data.get("thing")
         if move not in MOVES:
             raise ValueError("unknown move")
@@ -204,8 +261,24 @@ def parse_step(seen, text=""):
     return parse
 
 
+def _line(value, limit=LINE_LIMIT) -> str:
+    return clean_text(value, limit) if isinstance(value, str) else ""
+
+
+def _tale(data) -> dict | None:
+    """The beats of a story, or None when the answer has no lines."""
+    lines = {}
+    for raw in data["lines"] if isinstance(data.get("lines"), list) else ():
+        if isinstance(raw, dict) and (place := _number(raw.get("obstacle"), range(10))) is not None:
+            pair = _line(raw.get("win")), _line(raw.get("lose"), END_LIMIT)
+            if any(pair):
+                lines.setdefault(place, pair)
+    return {"open": _line(data.get("open")), "lines": lines,
+            **{name: _line(data.get(name), END_LIMIT) for name in ("end", "noisy")}} if lines else None
+
+
 def parse_final(plan):
-    """A parser for the answer to a final plan.
+    """A parser for the answer to a final plan. The story comes in beats, or as two endings.
 
     The model likes to finish a lazy plan with whatever is in the bag. So each use must quote the
     plan, and the same words do not solve two obstacles.
@@ -234,8 +307,20 @@ def parse_final(plan):
                 place, words = _number(idea.get("obstacle"), range(10)), world.key(idea["words"])
                 if place is not None and len(words) >= 3 and words in plan:
                     ideas.append(place)
-        return {"allowed": True, "uses": uses, "ideas": ideas, **_endings(data)}
+        tale = _tale(data)
+        return {"allowed": True, "uses": uses, "ideas": ideas, "tale": tale, **({} if tale else _endings(data))}
     return parse
+
+
+def parse_door(content) -> dict:
+    data = read_json(content)
+    if not data["allowed"]:
+        return REFUSED
+    door = {name: clean_text(data[name], limit) if isinstance(data.get(name), str) else ""
+            for name, limit in (("from", 40), ("message", 300), ("secret", 120))}
+    if not all(world.key(text) for text in door.values()):
+        raise ValueError("a part of the door is empty")
+    return {"allowed": True, **door}
 
 
 def parse_chase(content) -> dict:

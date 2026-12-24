@@ -1,7 +1,7 @@
 # Making Hergomesh gripping
 
-A proposal for the owner. **Step 1 of section 7 was built on 2026-12-23**, without the model part of A. The rest is
-not built, and the prompts have not been tried on the real model.
+A proposal for the owner. **Steps 1 and 2 of section 7 were built on 2026-12-23.** The
+prompts in the code (`judge.py`, `referee.py`) are the ones that count; the drafts below are where they came from.
 Evidence: the journals of 2026-12-21 and 22, the city database (8 players), the trial logs and the rules in the
 code. Eight players are few: they show where people stumble, not how often.
 

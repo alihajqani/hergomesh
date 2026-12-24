@@ -108,6 +108,12 @@ Go     you:  At 2 I go in, drop the cockroach down his collar, take the key
 
 **The player's own names (added on 2026-12-23).** When a player calls a helper or a tool by a name, the job keeps it: the offer, the card, the result and the referee use it. The code takes a name only if its words are in the player's text. What the thing is and what it costs still comes from the game. A name stays for the whole job, also when the player leaves it out later, and goes with a helper or a tool that a lost plan took.
 
+**Told beat by beat (added on 2026-12-23).** The model writes for each obstacle a line for when it goes well and a whole ending for when it does not, in the order in which things happen, and the code builds the story from the obstacles that it accepted. What went well is told above the dice. The story turns at the first obstacle in that order that is not solved, or at the last one. Under the dice comes one whole ending: the job is done, it is lost, or it is done but somebody heard it (a won job with an open obstacle, where the police come). A first version had one short sentence there; its losses stopped in the middle and the player could not tell how it went.
+
+**Several moves in one text (added on 2026-12-23).** Up to three are shown as a list with their price, and one button carries them out in order. A move that is refused, or jail, ends the list.
+
+**A message after a loss (added on 2026-12-23).** When the model answers, somebody from the story writes to the player some seconds later and opens a new way past the obstacle that broke the plan: a secret, in this job only, at most two for one job. **(call)** The proposal also allowed a helper; a secret is enough, and adds nothing to the shared city.
+
 **Jail (added on 2026-12-23).** Once in each stay a prisoner may hear one thing about the open job from a cellmate, or train strength. Both are free.
 
 A player has one open job. It is dropped after 7 days without a step (training counts, so that days in the gym do not end it), or by a button. After a lost operation the job stays open with everything the player found, so they can prepare better and try again. **(call)** The same scene can be won once a week by the same player. **(call)**
