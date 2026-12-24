@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("aiogram")
 
+from aiohttp import ClientError
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramConflictError,
@@ -584,3 +585,33 @@ def test_run_first_explains_the_plans_that_a_stop_cut_off(tmp_path):
     asyncio.run(scenario())
     [edit] = session.of(EditMessageText)
     assert (edit.chat_id, edit.message_id) == (7, 5)
+
+
+def test_an_unanswered_request_forgets_the_address_of_telegram():
+    """On 2026-12-24 a filter answered one DNS question with its own address. aiogram kept that for
+    an hour, so the bot was offline while Telegram could be reached."""
+    async def ask(failure):
+        session = telegram.Session()
+        connector = (await session.create_session()).connector
+        connector._cached_hosts.add(("api.telegram.org", 443), [{"host": "10.10.34.35"}])
+
+        async def post(*args, **kwargs):
+            raise failure
+        (await session.create_session()).post = lambda *args, **kwargs: Post(post)
+        with pytest.raises(TelegramNetworkError):
+            await session.make_request(Bot("1:x", session=session), GetMe())
+        kept = ("api.telegram.org", 443) in connector._cached_hosts
+        await session.close()
+        return kept
+
+    class Post:
+        def __init__(self, call):
+            self.call = call
+
+        async def __aenter__(self):
+            await self.call()
+
+        async def __aexit__(self, *error):
+            return False
+    assert not asyncio.run(ask(asyncio.TimeoutError()))
+    assert not asyncio.run(ask(ClientError("refused")))

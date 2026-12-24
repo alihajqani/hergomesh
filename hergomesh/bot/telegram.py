@@ -11,6 +11,7 @@ from contextlib import suppress
 from functools import partial
 
 from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import GetUpdates
@@ -233,6 +234,18 @@ async def _answered(request):
             await asyncio.sleep(START_AFTER[min(tried, len(START_AFTER) - 1)])
 
 
+class Session(AiohttpSession):
+    """Asks for the address of Telegram again after a request without an answer. aiogram keeps an
+    address for an hour, and a filter sometimes gives a wrong one, which must not last that long."""
+
+    async def make_request(self, bot, method, timeout=None):
+        try:
+            return await super().make_request(bot, method, timeout)
+        except TelegramNetworkError:
+            (await self.create_session()).connector.clear_dns_cache()
+            raise
+
+
 def _watch(link):
     """Tell the link how each long poll ends. The bot polls all the time, so that is enough."""
     async def request(send, bot, method):
@@ -252,7 +265,7 @@ def _watch(link):
 
 
 async def run(config, session=None, journal=None):
-    bot = Bot(config.bot_token, session=session)
+    bot = Bot(config.bot_token, session=session or Session())
     polling = logging.getLogger("aiogram.dispatcher")
     link = None
     try:
