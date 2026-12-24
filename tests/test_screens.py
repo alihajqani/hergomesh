@@ -123,7 +123,7 @@ def test_a_whole_operation_by_buttons():
     assert fa(83) in rolling.text and "✅ نگهبان دم در" in rolling.text
     assert isinstance(final, Send) and fa(1000) in final.text
     assert me(town)["coins"] == 5000 - 100 - 50 - 50 - 200 + 1000
-    assert any(d.startswith("share:") for d in town.buttons(final))
+    assert town.buttons(final) == ["jobs"]  # no group to share in
 
 
 def test_the_result_under_the_dice_does_not_repeat_the_obstacles():

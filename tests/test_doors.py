@@ -158,6 +158,14 @@ def test_a_name_that_holds_the_name_of_the_thing_is_not_doubled(story, told):
     assert reply.step.ok and reply.text == told and reply.thing["name"] == "وانت پسرخاله‌م"
 
 
+def test_a_line_that_makes_two_people_of_one_is_not_told():
+    store, me = world_with_job(BREAKOUT)
+    reply = offered(store, me, "ممد تیزدست رو می‌برم", alias="ممد تیزدست", reply="ممد تیزدست دستش گرمه.",
+                    success_text="ممد تیزدست نشست کنار پیرمرد قفل‌ساز.")
+    assert reply.text == "ممد تیزدست دستش گرمه."
+    assert ops.buy(store, me, reply.thing["id"], NOW)["line"] == ""
+
+
 def test_the_name_belongs_to_this_job_only():
     store, me = world_with_job(BREAKOUT)
     offered(store, me, "ممد تیزدست رو می‌برم", alias="ممد تیزدست")
@@ -420,3 +428,94 @@ def test_two_scenes_have_different_decoys():
     ops.drop(store, me, NOW)
     ops.start(store, me, scene_id(store, BREAKOUT), NOW)
     assert {row["id"] for row in ops.shelf(store, job(store, me))} != bank
+
+
+# ---- being understood (from the owner's game of 2026-12-23)
+
+LOCK_TOOL = {"type": "tool", "name": "قفل‌بازکنی", "cost": 2}  # the name of a skill
+KITE = {"type": "tool", "name": "بادبادک غول‌پیکر", "cost": 2}
+
+
+def test_a_skill_is_not_a_tool_and_a_misread_text_is_free():
+    store, me = world_with_job(BREAKOUT)
+    before = store.player(me)["energy"]
+    for move in ("get", "buy"):
+        reply = play(freetext.step, store, me, "ممد سگ دست رو می‌برم", {"move": move, "thing": LOCK_TOOL, **ENDS})
+        assert reply.status == "unclear"
+    assert store.player(me)["energy"] == before
+    assert world.find_thing(store, "tool", "قفل‌بازکنی") is None
+    with pytest.raises(ValueError):
+        world.add_thing(store, "tool", "قفل بازکنی")
+
+
+def test_the_player_is_told_that_the_text_was_not_understood():
+    town = town_with(BREAKOUT)
+    answer(town, {"move": "get", "thing": LOCK_TOOL, **ENDS})
+    town.dm(ME, "ممد سگ دست رو می‌برم")
+    assert town.sent[-1].text.startswith(words.UNCLEAR) and "scout" in last_buttons(town) and not town.rolled
+
+
+@pytest.mark.parametrize("step, told", [
+    ({"move": "get", "thing": {"type": "tool", "name": "موتور"}}, "موتور"),
+    ({"move": "get", "thing": {"type": "tool", "name": "موتور"}, "alias": "رخش"}, "رخش"),
+    ({"move": "scout", "obstacle": 2}, "قفل بازداشتگاه"),
+    ({"move": "scout"}, "شناسایی")])
+def test_the_odds_say_what_the_game_understood(step, told):
+    town = town_with(BREAKOUT)
+    answer(town, {**step, **ENDS})
+    town.dm(ME, "رخش رو جور می‌کنم")
+    odds = next(m.text for m in town.sent if "🎲 جمع دو تاس" in m.text)
+    assert told in odds.split("🎲")[0]
+
+
+def test_the_buttons_say_it_too():
+    town = town_with(BREAKOUT)
+    tap(town, f"grab:{ref(town.store, 'موتور')[1:]}")
+    assert "موتور" in next(m.text for m in town.sent if "🎲 جمع دو تاس" in m.text)
+
+
+def test_no_word_about_waiting_after_the_dice_are_thrown():
+    town = town_with(BREAKOUT)
+    answer(town, {"move": "scout", **ENDS})
+    works = town.app._wait_with_progress
+
+    async def fast(chat_id, message_id, work, **options):
+        return await works(chat_id, message_id, work, **options | {"intervals": (0.02, 0.03)})
+
+    async def long_dice(seconds):
+        await asyncio.sleep(0.1)
+    town.app._wait_with_progress, town.app.pause = fast, long_dice
+    town.dm(ME, "می‌پام")
+    assert not any("ثانیه گذشته" in m.text for m in town.sent)
+
+
+def test_a_new_tool_that_was_not_got_stays_out_of_the_city():
+    store, me = world_with_job()
+    reply = play(freetext.step, store, me, "بادبادک کاوه رو می‌گیرم",
+                 {"move": "get", "thing": KITE, "alias": "بادبادک کاوه", **ENDS}, dice=Dice(0, 1))
+    assert not reply.step.ok and reply.thing["name"] == "بادبادک کاوه"
+    assert world.find_thing(store, "tool", KITE["name"]) is None and job(store, me).offers == {}
+    assert play(freetext.step, store, me, "بادبادک", {"move": "get", "thing": KITE, **ENDS}).step.ok
+    assert world.find_thing(store, "tool", KITE["name"])
+
+
+def test_a_known_tool_that_was_not_got_stays_in_the_city():
+    store, me = world_with_job()
+    play(freetext.step, store, me, "موتور", {"move": "get", "thing": {"type": "tool", "name": "موتور"}, **ENDS},
+         dice=Dice(0, 1))
+    assert world.find_thing(store, "tool", "موتور")
+
+
+# ---- the buttons under one's own story
+
+def test_a_story_can_be_shared_only_from_a_neighborhood_and_nobody_reports_their_own():
+    town = town_with()
+    town.store.run("UPDATE players SET energy=10")
+    town.app.rng = Dice(0, 1, 99)
+    tap(town, "went")
+    assert not any(d.startswith(("share:", "report:")) for d in last_buttons(town))
+    town.group(ME, "/here")
+    town.app.rng = Dice(0, 1, 99)
+    tap(town, "went")
+    assert any(d.startswith("share:") for d in last_buttons(town))
+    assert not any(d.startswith("report:") for d in last_buttons(town))

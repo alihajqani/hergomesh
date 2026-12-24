@@ -16,7 +16,8 @@ pytest.importorskip("aiogram")
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramConflictError,
-                                TelegramNetworkError, TelegramRetryAfter, TelegramServerError)
+                                TelegramNetworkError, TelegramRetryAfter, TelegramServerError,
+                                TelegramUnauthorizedError)
 from aiogram.methods import (AnswerCallbackQuery, EditMessageText, GetChatMember, GetMe,
                              GetUpdates, SendDice, SendMessage, SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
@@ -53,6 +54,7 @@ class FakeTelegram(BaseSession):
         self.answer_failure = None
         self.member_status = "member"
         self.poll_failures = []  # raised by the next long polls
+        self.start_failures = []  # raised by the requests that the bot makes when it starts
         self.closed = False
 
     async def close(self):
@@ -71,6 +73,8 @@ class FakeTelegram(BaseSession):
             batch, self.updates = self.updates, []
             return [Update.model_validate(u, context={"bot": bot}) for u in batch]
         self.requests.append(method)
+        if isinstance(method, (GetMe, SetMyCommands)) and self.start_failures:
+            raise self.start_failures.pop(0)
         if isinstance(method, GetMe):
             return User(**ME)
         if isinstance(method, (SendMessage, EditMessageText)) and self.failures:
@@ -389,6 +393,54 @@ def test_after_being_off_the_running_bot_tells_the_owner(tmp_path):
     asyncio.run(scenario())
     [notice] = session.of(SendMessage)
     assert notice.chat_id == 1 and "۱ ساعت" in notice.text
+
+
+def starting(tmp_path, *failures):
+    """Start the bot through these failures; the session after its first answer, or the error."""
+    session = FakeTelegram([{"update_id": 1, "message": {
+        "message_id": 1, "date": SENT_AT, "chat": {"id": 7, "type": "private"},
+        "from": user(7), "text": "/start"}}])
+    session.start_failures = list(failures)
+
+    async def scenario():
+        bot = asyncio.create_task(telegram.run(
+            Config("42:TEST", None, None, str(tmp_path / "city.db"), 3, []), session=session))
+        for _ in range(200):
+            if session.of(SendMessage) or bot.done():
+                break
+            await asyncio.sleep(0.01)
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
+
+    asyncio.run(scenario())
+    return session
+
+
+def test_a_dropped_connection_at_the_start_does_not_stop_the_bot(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(telegram, "START_AFTER", (0,), raising=False)
+    dropped = TelegramNetworkError(GetMe(), "connection reset by peer")
+    session = starting(tmp_path, dropped, dropped, dropped)
+    assert session.of(SendMessage) and len(session.of(SetMyCommands)) == 2 and session.closed
+    assert sum("cannot be reached" in r.message for r in caplog.records) == 1  # one line, not three
+
+
+def test_a_dropped_connection_while_the_menus_are_set_is_tried_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(telegram, "START_AFTER", (0,), raising=False)
+    works = FakeTelegram.make_request
+
+    async def once(self, bot, method, timeout=None):
+        if isinstance(method, SetMyCommands) and not self.of(SetMyCommands):
+            self.start_failures = [TelegramNetworkError(method, "connection reset by peer")]
+        return await works(self, bot, method, timeout)
+    monkeypatch.setattr(FakeTelegram, "make_request", once)
+    session = starting(tmp_path)
+    assert session.of(SendMessage) and len(session.of(SetMyCommands)) == 3
+
+
+def test_a_wrong_token_stops_the_start_at_once(tmp_path):
+    with pytest.raises(TelegramUnauthorizedError):
+        starting(tmp_path, TelegramUnauthorizedError(GetMe(), "Unauthorized"))
 
 
 def test_another_copy_with_the_same_token_is_an_alarm(tmp_path):

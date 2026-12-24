@@ -139,7 +139,7 @@ def test_a_private_plan_shows_its_odds_above_two_dice_and_the_result_below():
     assert isinstance(waiting, Send) and isinstance(rolling, Edit) and rolling.message_id == 1
     assert fa(5) in rolling.text and town.rolled == [(20, 2), (20, 2)]
     assert isinstance(result, Send) and words.sum_line((4, 5)) in result.text
-    assert "It worked!" in result.text and any(d.startswith("share:") for d in town.buttons(result))
+    assert "It worked!" in result.text and town.buttons(result) == ["jobs"]  # no group to share in
 
 
 def test_refused_plan_explains_why():

@@ -5,8 +5,10 @@ nothing a player or the model writes can change their formatting.
 """
 
 import asyncio
+import itertools
 import logging
 from contextlib import suppress
+from functools import partial
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
@@ -29,6 +31,7 @@ log = logging.getLogger(__name__)
 TICK_EVERY = 3
 LONGEST_FLOOD_WAIT = 60
 RETRY_AFTER = (1, 5)  # seconds before the second and the third try
+START_AFTER = (1, 5, 15)  # the same when the bot starts; the last pause repeats
 PER_SECOND = 25  # Telegram allows a bot about 30 messages a second
 ANSWER_WITHIN = 5  # Telegram forgets a tap after some seconds
 FINISH_PLANS = 30  # seconds that running plans get when the bot stops
@@ -218,6 +221,18 @@ def _menu(commands):
     return [BotCommand(command=name, description=text) for name, text in commands]
 
 
+async def _answered(request):
+    """Make this request until Telegram answers. A dropped connection must not end the start of
+    the bot; a refusal, such as a wrong token, does."""
+    for tried in itertools.count():
+        try:
+            return await request()
+        except NO_ANSWER as error:
+            if not tried:
+                log.warning("Telegram cannot be reached, so the start waits: %s", error)
+            await asyncio.sleep(START_AFTER[min(tried, len(START_AFTER) - 1)])
+
+
 def _watch(link):
     """Tell the link how each long poll ends. The bot polls all the time, so that is enough."""
     async def request(send, bot, method):
@@ -241,7 +256,7 @@ async def run(config, session=None, journal=None):
     polling = logging.getLogger("aiogram.dispatcher")
     link = None
     try:
-        me = await bot.get_me()
+        me = await _answered(bot.get_me)
         store = Store(config.db_path)
         link = Link(store)
         link.started()
@@ -251,9 +266,9 @@ async def run(config, session=None, journal=None):
                           usage=store.bump_usage, journal=journal)
         app = App(store, referee, Outbox(bot), me.username, config.owner_id,
                   config.news_channel_id, journal=journal, link=link)
-        await bot.set_my_commands(_menu(texts.PRIVATE_MENU),
-                                  scope=BotCommandScopeAllPrivateChats())
-        await bot.set_my_commands(_menu(texts.GROUP_MENU), scope=BotCommandScopeAllGroupChats())
+        for menu, scope in ((texts.PRIVATE_MENU, BotCommandScopeAllPrivateChats()),
+                            (texts.GROUP_MENU, BotCommandScopeAllGroupChats())):
+            await _answered(partial(bot.set_my_commands, _menu(menu), scope=scope))
         await app.recover()
         clock = asyncio.create_task(tick_forever(app))
         try:

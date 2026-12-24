@@ -261,10 +261,11 @@ class App(Screens):
     def _report_button(self, action_id):
         return Button(texts.BUTTON_REPORT, f"report:{action_id}")
 
-    def _story_buttons(self, action_id):
-        return ((Button(texts.BUTTON_AGAIN, "jobs"),
-                 Button(texts.BUTTON_SHARE, f"share:{action_id}")),
-                (self._report_button(action_id),))
+    def _story_buttons(self, player_id, action_id):
+        """Under a player's own story: the next job, and sharing for who has a group to share in."""
+        hood = self.store.neighborhood(self.store.player(player_id)["neighborhood_id"])
+        share = (Button(texts.BUTTON_SHARE, f"share:{action_id}"),) if hood["chat_id"] is not None else ()
+        return ((Button(texts.BUTTON_AGAIN, "jobs"), *share),)
 
     async def _publish(self, chat_id, action_id, text, *rows):
         """Show a story where others read it, and remember the place in case it is hidden."""
@@ -521,7 +522,8 @@ class App(Screens):
                 tg_id, message_id,
                 plans.submit_plan(self.store, self.referee, player["id"], text,
                                   self.clock, self.rng, message_id, **ready,
-                                  throw=self._thrower(tg_id, message_id, texts.rolling, thrown)))
+                                  throw=self._thrower(tg_id, message_id, texts.rolling, thrown)),
+                thrown=thrown)
         except Refused as refused:
             await self._finish(tg_id, message_id, texts.REFUSED[refused.code],
                                self._escape_rows(player["id"]))
@@ -544,7 +546,7 @@ class App(Screens):
             lines.append(texts.NO_REFEREE)
         await self._finish(tg_id, message_id, "\n".join(lines).strip(),
                            (*self._escape_rows(player["id"]),
-                            *self._story_buttons(outcome.action_id)))
+                            *self._story_buttons(player["id"], outcome.action_id)))
         await self._after_plan(player["id"], outcome)
         self._daily_progress(player["id"], "play")
 

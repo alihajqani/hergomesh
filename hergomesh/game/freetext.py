@@ -24,7 +24,7 @@ _PRICE = re.compile("سکه|قیمت|ارزون|گرون|مفت|مجانی")  # 
 
 @dataclass
 class Reply:
-    status: str  # started, stepped, early, long_plan, done, chat, rejected or no_model
+    status: str  # started, stepped, offer, early, long_plan, unclear, done, chat, rejected or no_model
     text: str = ""
     job: object = None
     new: bool = False  # this scene is new in the city
@@ -132,13 +132,17 @@ async def goal(store, referee, player_id, text, clock, rng) -> Reply:
         return Reply("started", job=operations.start(store, player_id, scene_id, now), new=True)
 
 
-def _renamed(text, name, alias) -> str:
+def _renamed(text, thing, alias) -> str:
     """The model's text, with the player's name for the thing. That name may hold the thing's own
-    («وانت پسرخاله‌م»), so the places where it stands already are left alone."""
+    («وانت پسرخاله‌م»), so the places where it stands already are left alone. A text that names a
+    helper both ways speaks of two people, and is not told."""
     if not alias:
         return text
-    whole_word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
-    return alias.join(whole_word.sub(lambda _: alias, part) for part in text.split(alias))
+    whole_word = re.compile(rf"(?<!\w){re.escape(thing['name'])}(?!\w)")
+    parts = text.split(alias)
+    if thing["type"] == "helper" and len(parts) > 1 and any(map(whole_word.search, parts)):
+        return ""
+    return alias.join(whole_word.sub(lambda _: alias, part) for part in parts)
 
 
 def _priceless(text) -> str:
@@ -158,8 +162,8 @@ def _offer(store, job, data) -> Reply:
         thing = known or world.thing(store, world.add_thing(store, *wanted.values()))
         alias = operations.remember(store, job, thing["id"], alias)
         operations.remember(store, job, thing["id"],
-                            line=_renamed(_priceless(data["success_text"]), thing["name"], alias))
-    return Reply("offer", _renamed(_priceless(data["reply"]), thing["name"], alias), move="buy",
+                            line=_renamed(_priceless(data["success_text"]), thing, alias))
+    return Reply("offer", _renamed(_priceless(data["reply"]), thing, alias), move="buy",
                  thing=operations.named(job, thing))
 
 
@@ -217,18 +221,21 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
         return Reply("early", job=operations.keep_plan(store, player_id, text, now))
     if data["move"] == "none":
         return _chat(store, player_id, data["reply"], now)
+    if data["thing"] and world.is_skill(store, data["thing"]["type"], data["thing"]["name"]):
+        return Reply("unclear")  # a misread text; the player pays nothing for it
     if data["move"] == "buy":
         mine = _working(store, player_id, now)  # a button may have changed the job meanwhile
         if mine.id != job.id:
             raise Refused("old_plan")
         return _offer(store, mine, data)
     reply = Reply("stepped", data["success_text"], move=data["move"])
-    dice = None
+    dice, known = None, None
     if reply.move == "scout":
         dice = await throw_dice(store, player_id, throw, operations.scout_odds(store, player_id, now, data["obstacle"]))
     elif reply.move == "get":
         known = data["thing"] and world.find_thing(store, data["thing"]["type"], data["thing"]["name"])
         odds = operations.grab_odds(store, player_id, known["id"] if known else None, now)
+        odds.about = data["alias"] or odds.about or data["thing"]["name"]
         dice = await throw_dice(store, player_id, throw, odds)
     now = clock()
     with store.tx():  # a new thing stays in the city only if the step went through
@@ -238,14 +245,16 @@ async def step(store, referee, player_id, text, clock, rng, throw=None) -> Reply
             if data["alias"]:
                 mine = _working(store, player_id, now)
                 operations.remember(store, mine, thing_id, data["alias"])
-                name, reply.thing = reply.thing["name"], operations.named(mine, reply.thing)
+                known_as, reply.thing = reply.thing, operations.named(mine, reply.thing)
                 for ending in ("success_text", "fail_text"):
-                    data[ending] = _renamed(data[ending], name, data["alias"])
+                    data[ending] = _renamed(data[ending], known_as, data["alias"])
                 reply.text = data["success_text"]
         if reply.move == "scout":
             reply.step = operations.scout(store, player_id, now, rng, data["obstacle"], dice)
         elif reply.move == "get":
             reply.step = operations.grab(store, player_id, thing_id, now, rng, dice)
+            if not known and not reply.step.ok:
+                operations.forget(store, player_id, thing_id, now)
         elif reply.move == "buy":
             operations.buy(store, player_id, thing_id, now)
         else:

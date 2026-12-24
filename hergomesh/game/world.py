@@ -50,6 +50,11 @@ def find_thing(store, type_, name):
     return store.one("SELECT * FROM things WHERE type=? AND key=?", type_, key(name))
 
 
+def is_skill(store, type_, name) -> bool:
+    """The model sometimes calls a skill, such as picking locks, a tool."""
+    return type_ != "skill" and find_thing(store, "skill", name) is not None
+
+
 def check_thing(type_, name, cost=1) -> tuple:
     """The clean values of a new thing, or ValueError."""
     if type_ not in TYPES:
@@ -66,6 +71,8 @@ def add_thing(store, type_, name, cost=1, strong=False, vehicle=False) -> int:
     known = find_thing(store, type_, name)
     if known:
         return known["id"]
+    if is_skill(store, type_, name):
+        raise ValueError("a skill is not a tool or a helper")
     return store.run("INSERT INTO things(type, name, key, cost, strong, vehicle) VALUES(?,?,?,?,?,?)",
                      type_, name, key(name), cost, strong is True,
                      type_ == "tool" and vehicle is True).lastrowid

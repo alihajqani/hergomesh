@@ -134,6 +134,8 @@ class Odds:
     need: int
     marks: list = field(default_factory=list)  # how each obstacle of a final plan goes
     level: int = 0  # the difficulty that the referee gave a quick plan
+    move: str = ""  # a step: scout or get
+    about: str = ""  # what the step is about, so that the player sees how a text was understood
 
     @property
     def chance(self) -> int:

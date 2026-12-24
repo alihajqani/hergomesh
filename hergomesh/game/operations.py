@@ -205,6 +205,14 @@ def remember(store, job, thing_id, alias=None, line=None) -> str | None:
     return offer.get("alias")
 
 
+def forget(store, player_id, thing_id, now):
+    """Take a new thing out of the city again: nobody got it."""
+    job = current(store, player_id, now)
+    if job and job.offers.pop(str(thing_id), None):
+        _save(store, job)
+    store.run("DELETE FROM things WHERE id=?", thing_id)
+
+
 def _alias(job, thing_id) -> dict:
     alias = job.offers.get(str(thing_id), {}).get("alias")
     return {"alias": alias} if alias else {}
@@ -369,9 +377,11 @@ def _to_find(store, job, obstacle=None):
 
 def scout_odds(store, player_id, now, obstacle=None) -> Odds:
     """What a scout needs; refused, like the scout, when there is nothing left to find."""
-    if not _to_find(store, _open(store, player_id, now), obstacle):
+    job = _open(store, player_id, now)
+    if not _to_find(store, job, obstacle):
         raise Refused("nothing_left")
-    return Odds(needed(SCOUT_CHANCE))
+    about = job.card["obstacles"][obstacle]["name"] if obstacle in job.seen else ""
+    return Odds(needed(SCOUT_CHANCE), move="scout", about=about)
 
 
 def scout(store, player_id, now, rng, obstacle=None, dice=None) -> Step:
@@ -420,10 +430,10 @@ def buy(store, player_id, thing_id, now):
 def grab_odds(store, player_id, thing_id, now) -> Odds:
     """What grabbing needs; refused, like the grab, when a known tool cannot be taken.
     `thing_id` is None for a thing that the city does not know yet."""
-    job = _open(store, player_id, now)
+    job, about = _open(store, player_id, now), ""
     if thing_id is not None:
-        _wanted(store, job, thing_id, ("tool",))
-    return Odds(needed(GRAB_CHANCE))
+        about = named(job, _wanted(store, job, thing_id, ("tool",)))["name"]
+    return Odds(needed(GRAB_CHANCE), move="get", about=about)
 
 
 def grab(store, player_id, thing_id, now, rng, dice=None) -> Step:

@@ -23,11 +23,12 @@ OFFERS = ((1, 2), (3,), (4, 5))  # the tiers of the three scenes on offer
 
 
 class Screens:
-    async def _wait_with_progress(self, chat_id, message_id, work, intervals=(15, 35, 55)):
+    async def _wait_with_progress(self, chat_id, message_id, work, intervals=(15, 35, 55), thrown=()):
         """Await slow model-backed work while editing one truthful status message.
 
         No progress percentage is shown because the provider does not expose one. The
         intervals are elapsed seconds and are injectable so this behavior is testable.
+        Once `thrown` holds something the answer is there: the message now shows the odds.
         """
         task = asyncio.create_task(work)
         started = time.monotonic()
@@ -37,14 +38,14 @@ class Screens:
                     {task}, timeout=max(0, elapsed - (time.monotonic() - started)))
                 if done:
                     return task.result()
-                if message_id is not None:
+                if message_id is not None and not thrown:
                     seconds = max(1, round(time.monotonic() - started))
                     await self._finish(chat_id, message_id, texts.waiting_for(seconds))
             while True:
                 done, _ = await asyncio.wait({task}, timeout=20)
                 if done:
                     return task.result()
-                if message_id is not None:
+                if message_id is not None and not thrown:
                     seconds = max(1, round(time.monotonic() - started))
                     await self._finish(chat_id, message_id, texts.waiting_for(seconds))
         finally:
@@ -334,7 +335,7 @@ class Screens:
         if result.chase:
             return text, self._chase_rows()
         back = () if result.success else ((Button(texts.BUTTON_CARD, "card"),),)
-        return text, (*self._escape_rows(player_id), *back, *self._story_buttons(result.action_id))
+        return text, (*self._escape_rows(player_id), *back, *self._story_buttons(player_id, result.action_id))
 
     async def _end_chases(self, now):
         """Players who did not answer in time run without a plan."""
@@ -370,7 +371,8 @@ class Screens:
         try:
             reply = await self._wait_with_progress(
                 tg_id, message_id,
-                how(self.store, self.referee, player_id, text, self.clock, self.rng, **options))
+                how(self.store, self.referee, player_id, text, self.clock, self.rng, **options),
+                thrown=thrown)
         except Refused as refused:
             await self._finish(tg_id, None if thrown else message_id, texts.REFUSED[refused.code],
                                self._escape_rows(player_id))
@@ -389,6 +391,8 @@ class Screens:
             await self._finish(tg_id, message_id, texts.CHASE_REJECTED if fleeing else texts.REJECTED,
                                self._chase_rows() if fleeing else
                                ((Button(texts.BUTTON_CARD, "card"),),) if job else ())
+        elif reply.status == "unclear":
+            await self._show_card(tg_id, message_id, self._job(player_id), texts.UNCLEAR)
         elif reply.status == "early":
             await self._finish(tg_id, message_id, texts.EARLY_PLAN, (
                 (Button(texts.BUTTON_EARLY, f"early:{reply.job.id}:{reply.job.plans}"),),))

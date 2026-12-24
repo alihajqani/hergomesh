@@ -296,7 +296,11 @@ def rolling(odds):
 
 
 def step_rolling(odds):
-    return f"🍀 این قدم شانس می‌خواد ({fa(odds.chance)}٪).\n{throw(odds.need)}"
+    """The odds of a step, under what the game understood from the text or the button."""
+    what = (f"🥷 داری سعی می‌کنی «{odds.about}» رو مفتی جور کنی." if odds.move == "get" else
+            f"🔍 داری درباره‌ی «{odds.about}» خبر جمع می‌کنی." if odds.about else
+            "🔍 داری شناسایی می‌کنی.")
+    return f"{what}\n🍀 این قدم شانس می‌خواد ({fa(odds.chance)}٪).\n{throw(odds.need)}"
 
 
 def dice_line(outcome):
@@ -530,6 +534,8 @@ NO_MODEL_STEP = ("داور الان در دسترس نیست؛ این قدم ا�
 NO_MODEL_FINAL = ("داور نتونست نقشه‌ت رو بخونه؛ این اجرا انجام نشد و انرژی و وسایلت سر جاشه. "
                   "پیام رو پشت‌سرهم نفرست؛ چند دقیقه بعد «🎬 اجرای نقشه» رو بزن و همین نقشه رو دوباره بفرست؛ "
                   "تاسی هم نریختیم.")
+UNCLEAR = ("🤔 درست نفهمیدم می‌خوای چی‌کار کنی و چیزی ازت کم نشد. یه جور دیگه بنویس؛ مثلاً "
+           "«ممد قفل‌ساز رو استخدام می‌کنم» یا «یه نردبون جور می‌کنم».")
 CHASE_REJECTED = "داور این متن رو قبول نکرد. پلیس هنوز دنبالته؛ یه جور دیگه بنویس!"
 TOO_LATE = "⏰ دیر جنبیدی و مجبور شدی بی‌نقشه بدویی."
 WRITTEN_OFFER = f"✍️ اگه خودت بنویسی و ببری، {fa(WRITTEN_BONUS)}٪ سکه‌ی بیشتر می‌گیری."
