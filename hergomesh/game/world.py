@@ -191,6 +191,11 @@ def card(store, scene_id) -> dict:
     return json.loads(scene(store, scene_id)["card"])
 
 
+def who(card) -> dict | None:
+    """The character of a card, for a player or the model: only the name and the role."""
+    return {name: card["who"][name] for name in ("name", "role")} if card.get("who") else None
+
+
 def reward(card) -> int:
     """Coins for this card: more where others have won before."""
     return TIERS[card["tier"]][2] * (100 + min(WIN_PAYS_MOST, WIN_PAYS * card.get("wins", 0))) // 100

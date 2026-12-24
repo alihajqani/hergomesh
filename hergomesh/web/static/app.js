@@ -11,7 +11,7 @@ const TELLER = 'مش‌قربون';
 const KIND = {theft: 'دزدی', sabotage: 'خراب‌کاری', attack: 'دعوا', heist: 'سرقت گروهی', other: 'یه کار عجیب'};
 const THEMES = {kashi: ['کاشی', '#19737a'], anar: ['انار', '#a92c3d'], shab: ['شب', '#434d8c'], zaferan: ['زعفران', '#e0a92c'], banafsh: ['بنفشه', '#6b43a3']};
 const NAV = [['city', 'شهر', 'city'], ['hoods', 'محله‌ها', 'hood'], ['play', 'بنویس', 'pen'], ['folk', 'آدم‌ها', 'folk'], ['me', 'من', 'me']];
-const OF_CARD = /^(scout|gym|shop|go|drop|card|flag:.*)$/;  // the page has these buttons itself
+const OF_CARD = /^(scout|gym|shop|go|drop|card|places|flag:.*)$/;  // the page has these buttons itself
 
 /* ---------- Telegram around the page. No script from outside: these few calls are enough ---------- */
 function tell(type, data = {}) {
@@ -77,7 +77,7 @@ function ago(seconds) {
   for (const [size, name] of [[86400, 'روز'], [3600, 'ساعت'], [60, 'دقیقه']])
     if (seconds >= size) return `${fa(Math.floor(seconds / size))} ${name} پیش`;
 }
-const left = seconds => seconds < 90 ? 'یه دقیقه' : seconds < 5400 ? `${fa(Math.round(seconds / 60))} دقیقه` : `${fa(Math.round(seconds / 3600))} ساعت`;
+const left = seconds => seconds < 90 ? 'یه دقیقه' : seconds < 5400 ? `${fa(Math.round(seconds / 60))} دقیقه` : seconds < 172800 ? `${fa(Math.round(seconds / 3600))} ساعت` : `${fa(Math.round(seconds / 86400))} روز`;
 const now = seconds => Math.max(0, seconds - (Date.now() - stamp) / 1000);  // of a time left in S
 const coins = n => `${fa(n)} سکه`;
 const stars = n => `<span class="row mid" style="gap:3px" role="img" aria-label="سختی ${fa(n)} از ۵">${icon('star', 1.5).repeat(n)}</span>`;
@@ -89,6 +89,12 @@ const buttons = (rows, id) => rows.length ? `<div class="btns">${rows.flat().fil
 const HERE = {jail: ['bad', 'زندان'], hospital: ['bad', 'بیمارستان'], safe: ['good', 'تازه‌وارد']};
 const stuck = () => ['jail', 'hospital'].map(k => now(S.me[k]) > 0 ? `<article class="card"><div class="row"><span class="pill bad">${HERE[k][1]}</span><b class="grow">${left(now(S.me[k]))} دیگه آزادی</b></div>${k === 'jail' ? '<div class="btns"><button class="btn act" data-tap="escape">فرار کن</button><button class="btn" data-say="/me">تو سلول چی‌کار کنم؟</button></div>' : ''}</article>` : '').join('');
 
+const alarm = a => a && now(a.left) > 0 ? `<article class="card up"><div class="row"><span class="pill bad">دارن به محل کارت می‌زنن!</span><span class="grow"></span><b>${left(now(a.left))}</b></div>
+  <h3 style="margin-top:6px">${esc(a.title)}</h3><p>نگهبان رو کجا بذارم؟ اون‌جا که فوت و فنش رو بلدی، دو برابر اثر داره.</p>
+  <div class="btns">${a.obstacles.map((o, i) => `<button class="btn ${o.fits ? 'act' : ''}" data-tap="guard:${a.job}:${i}">${esc(o.name)}</button>`).join('')}<button class="btn" data-tap="guard:${a.job}:-1">بی‌خیال، بذار بزنه</button></div></article>` : '';
+const duty = () => { const own = S.offices.some(o => o.mine); return `<hr><b>نقش‌ها</b>${S.offices.map(o => `<div class="ob"><div class="grow"><b>${esc(o.role)}</b><div class="${o.mine ? 'good' : 'mute'}">${o.mine ? `خودت، ${left(now(o.left))} دیگه` : o.holder ? esc(o.holder) : 'خالیه'}</div></div>${o.holder || own ? '' : `<button class="btn" data-sure="office:${o.id}">${coins(500)}</button>`}</div>`).join('')}
+  <p class="mute">یه هفته مال توئه و روزی ${coins(100)} حقوق داره. اگه یکی بخواد به محل کارت بزنه، خبردار می‌شی.</p>` };
+
 const scene = s => `<button class="card" data-tap="scene:${s.id}"><span class="row">${kind(s.kind)}<span class="grow"></span>${stars(s.tier)}</span><h3 style="margin-top:6px">${esc(s.title)}</h3><span class="mute">${esc(s.line)}</span><span class="row" style="gap:6px;margin-top:4px">${icon('coin')}<b>${coins(s.reward)}</b></span></button>`;
 
 function job(j) {
@@ -96,6 +102,8 @@ function job(j) {
   return `<article class="card up"><div class="row">${kind(j.kind)}${stars(j.tier)}<span class="grow"></span><b>${coins(j.reward)}</b></div>
    <h2 style="margin:6px 0 2px">${esc(j.title)}</h2><p>${esc(j.line)}</p><p class="mute">${esc(j.hood)}${j.wins ? `؛ تا حالا ${fa(j.wins)} بار انجام شده${j.closed ? ' و راه‌های قبلی رو بستن' : ''}.` : ''}</p>
    ${j.who ? `<hr><div class="row">${npc(j.who.name, 3)}<div><h3>${esc(j.who.name)}</h3><span class="mute">${esc(j.who.role)}</span></div></div>` : ''}
+   ${j.raid ? `<hr><h3 class="bad">صاحب این‌جا بو برده!</h3><p>حداکثر ${left(now(j.raid.left))} وقت داره جلوت رو بگیره. تاس بعدش می‌افته.</p>` : ''}
+   ${j.movable && S.hoods.length > 1 ? '<div class="btns"><button class="btn" data-tap="places">برم سراغ یه محله‌ی دیگه</button></div>' : ''}
    ${j.state === 'chase' ? `<hr><h3 class="bad">پلیس دنبالته! ${left(now(j.left))} وقت داری.</h3><p>بنویس چطور در می‌ری، یا فقط بدو.</p>` : `<hr>
    ${j.obstacles.map(o => `<div class="ob">${box(o.way)}<div><b>${esc(o.name)}</b><div class="${o.way ? 'good' : 'mute'}">${o.way ? esc(o.way) : 'هنوز راهی براش نداری'}</div>${o.closed.length ? `<div class="mute">دیگه جواب نمی‌ده: ${o.closed.map(esc).join('، ')}</div>` : ''}</div></div>`).join('')}
    ${j.more ? `<div class="ob"><span class="box">؟</span><span class="mute">یه چیز دیگه هم هست که هنوز ندیدی. شناسایی کن.</span></div>` : ''}
@@ -130,7 +138,7 @@ const PLACE = {
 
 /* ---------- the screens ---------- */
 const V = {
-  city: () => `<div class="street" role="group" aria-label="خیابون شهر">${street()}</div>${stuck()}
+  city: () => `<div class="street" role="group" aria-label="خیابون شهر">${street()}</div>${alarm(S.alarm)}${stuck()}
     ${S.job ? `<button class="card up" data-go="play"><span class="row">${S.job.state === 'chase' ? '<span class="pill bad">پلیس دنبالته</span>' : '<span class="pill mid">کار نیمه‌تموم تو</span>'}</span><h2 style="margin-top:6px">${esc(S.job.title)}</h2><span class="mute">بزن تا ادامه بدی</span></button>`
       : '<button class="card up" data-go="play"><h2>امروز می‌خوای چی‌کار کنی؟</h2><span class="mute">هرچی به ذهنت می‌رسه بنویس. شهر خودش جواب می‌ده.</span></button>'}
     ${S.events.map(event).join('')}
@@ -142,7 +150,7 @@ const V = {
     ${S.hoods.map(h => `<article class="card" style="padding:0"><div class="view"><div>${[0, 1, 2].map(k => place('hood', h.name + (k || ''))).join('')}</div></div>
       <div style="padding:10px 14px 12px"><div class="row"><h2 class="grow">${esc(h.name)}</h2>${h.mine ? '<span class="pill good">محله‌ی تو</span>' : ''}</div>
       <p class="mute">${h.people ? `${fa(h.people)} نفر، رو هم ${coins(h.coins)}` : 'هنوز کسی این‌جا نیست'}${h.today ? `، ${fa(h.today)} ماجرا امروز` : ''}</p>
-      ${h.faces.length ? `<hr><div class="row">${h.faces.map(n => face(n, 2)).join('')}</div>` : ''}</div></article>`).join('')}
+      ${h.faces.length ? `<hr><div class="row">${h.faces.map(n => face(n, 2)).join('')}</div>` : ''}${h.mine ? duty() : ''}</div></article>`).join('')}
     <button class="card up" data-group><h2>محله‌ی خودت رو بساز</h2><span class="mute">ربات رو بیار تو گروهت تا اسمش بیاد رو نقشه‌ی شهر.</span></button>`,
 
   folk: () => `<h2>آدم‌های شهر</h2>${S.people.map(p => `<button class="card row" data-tap="who:${p.id}">${face(p.name, 3)}<span class="grow"><h3>${esc(p.name)}</h3><span class="mute">${esc(p.hood)}، ${coins(p.coins)}</span></span>${p.place ? `<span class="pill ${HERE[p.place][0]}">${HERE[p.place][1]}</span>` : ''}</button>`).join('')
@@ -152,7 +160,7 @@ const V = {
       <div class="row wrap" style="gap:6px">${icon('coin')}<b>${coins(S.me.coins)}</b>${icon('bolt')}<b>${fa(S.me.energy)} از ${fa(S.me.energy_max)}</b></div></div></div></article>${stuck()}
     <article class="card"><h3>کارهای امروز</h3>${S.missions.map(m => `<div class="ob">${box(m.progress)}<span class="grow">${esc(m.title)}</span>${m.progress && !m.claimed ? `<button class="btn act" data-tap="claim:${m.key}" data-quiet>${coins(m.reward)}، بگیر</button>` : `<b class="${m.claimed ? 'good' : ''}">${m.claimed ? 'گرفتی' : coins(m.reward)}</b>`}</div>`).join('')}</article>
     <article class="card"><h3>چی بلدی؟</h3>${S.me.skills.map(s => `<div class="row" style="margin-top:6px"><span style="width:38%">${esc(s.name)}</span><div class="bar grow" role="img" aria-label="${fa(s.level)} از ${fa(S.me.skill_max)}"><i style="width:${s.level / S.me.skill_max * 100}%;background:var(--mid)"></i></div><b style="width:18px;text-align:center">${fa(s.level)}</b></div>`).join('') || '<p class="mute">هنوز هیچی. برو باشگاه، روزی یه تمرین.</p>'}
-      <hr><p><b>تو جیبت:</b> ${S.me.tools.map(esc).join('، ') || 'فقط یه مشت پرز'}</p></article>
+      <hr><p><b>تو جیبت:</b> ${S.me.tools.map(esc).join('، ') || 'فقط یه مشت پرز'}</p><p><b>ضعفت، که فقط خودت می‌دونی:</b> ${esc(S.me.weakness)}</p></article>
     <article class="card"><h3>رنگ شهر</h3><p class="mute">شهر رو همون رنگی کن که دوست داری.</p><div class="btns">${Object.entries(THEMES).map(([k, [name, colour]]) => `<button class="btn ${S.me.theme === k ? 'act' : ''}" data-theme="${k}" aria-pressed="${S.me.theme === k}"><span class="sw" style="background:${colour}"></span>${name}</button>`).join('')}</div></article>
     <div class="btns"><button class="btn" data-tap="write:nick">عوض کردن اسم</button><button class="btn" data-say="/help">راهنما</button></div>`};
 
@@ -161,7 +169,7 @@ const offers = () => `${stuck()}<h2>امروز می‌خوای چی‌کار ک�
 
 function moves() {
   const j = S.job, chase = j?.state === 'chase';
-  const list = chase ? [['run', 'فقط بدو', 0, 1]] : j ? [['scout', 'شناسایی', 'scout'], ['gym', 'باشگاه', 'gym'], ['shop', 'بازار', 'shop'], ['go', 'اجرا', 0, 1]]
+  const list = j?.raid ? [] : chase ? [['run', 'فقط بدو', 0, 1]] : j ? [['scout', 'شناسایی', 'scout'], ['gym', 'باشگاه', 'gym'], ['shop', 'بازار', 'shop'], ['go', 'اجرا', 0, 1]]
     : log.childElementCount && !S.me.fresh ? [['jobs', 'چند تا پیشنهاد بده']] : [];
   $('moves').innerHTML = list.map(([data, name, pic, main]) => `<button type="button" class="btn ${main ? 'act' : ''}" data-tap="${data}">${pic ? icon(pic, 1.6) : ''}${name}</button>`).join('');
   const plan = log.querySelector('[data-tap=went]'), open = log.querySelector('[data-tap^="open:"]');

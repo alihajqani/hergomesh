@@ -11,7 +11,7 @@ Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.
 
 ## Status
 
-Operations (steps 1 and 2 of the living city) are built and tested without Telegram; they have not been played by people yet. Still to come: scenes that get harder after each win, live fights between players, and offices.
+Operations, places that get harder after each win, and offices are built. A few people have played operations; the places and the offices are tested without Telegram and have not been played by people yet. Still to come: live fights between players.
 
 The first version: the referee was tried with a real model on 30 sample plans. The Telegram part was played once by hand in a small test group; a won heist, the court and the city event have not been played there yet.
 
@@ -137,7 +137,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/missions` | today's missions and unclaimed coin rewards |
 | Private | `/plan text` | the same as just writing the text; use `#nickname` to target someone. Without a text: your operation or the jobs |
 | Private | `/people` | other players, to rob, put a bounty on or bail out |
-| Private | `/me` | coins, energy, skills, tools, jail |
+| Private | `/me` | coins, energy, skills, tools, jail, your weakness, and the offices of your neighborhood |
 | Private | `/nick name` | change your nickname |
 | Private | `/bounty name coins` | put a bounty on someone |
 | Private | `/bail name` | get someone out of jail |

@@ -1,5 +1,6 @@
 """What a player can do and carry: skills, training, coaches and tools."""
 
+import random
 from dataclasses import dataclass
 
 from hergomesh.game import seeds, world
@@ -61,6 +62,21 @@ def skills(store, player_id) -> list:
 def tools(store, player_id) -> list:
     return store.all("SELECT things.*, tools.uses FROM tools JOIN things ON things.id=thing_id"
                      " WHERE player_id=? ORDER BY things.id", player_id)
+
+
+def weakness(store, player_id) -> str:
+    """What this player is weak against: the end of a sentence that starts with their name. Each
+    player has an own order of the list, so only the number of used ones is stored."""
+    order = list(seeds.WEAKNESSES)
+    random.Random(f"weakness:{player_id}").shuffle(order)
+    row = store.one("SELECT used FROM weaknesses WHERE player_id=?", player_id)
+    return order[(row["used"] if row else 0) % len(order)]
+
+
+def new_weakness(store, player_id):
+    """Somebody used the old one."""
+    store.run("INSERT INTO weaknesses(player_id, used) VALUES(?,1)"
+              " ON CONFLICT DO UPDATE SET used=used+1", player_id)
 
 
 def spend_energy(store, player_id, cost, now):

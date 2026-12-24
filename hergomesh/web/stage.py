@@ -10,7 +10,7 @@ import contextvars
 import random
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from hergomesh.bot.messages import Edit, Roll, Send
 from hergomesh.game.rules import SIDES
@@ -114,6 +114,13 @@ class Stages:
             _HERE.reset(here)
             _ACT.reset(number)
             stage.acts.remove(act)
+
+    def follow(self, tg_id):
+        """For what somebody else caused: it goes to the page of this player if that is open now,
+        and to Telegram if not."""
+        stage = self._stages.get(tg_id)
+        listening = stage is not None and stage.polls > 0 and not stage.closed
+        return self.on(tg_id, touch=False) if listening else nullcontext()
 
     def close(self):
         """The server stops: the last answers go to Telegram."""

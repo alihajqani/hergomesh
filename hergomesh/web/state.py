@@ -3,9 +3,10 @@
 Only what this player may know: no Telegram ids, no secrets, and no obstacle that was not found.
 """
 
+import json
 import random
 
-from hergomesh.game import body, missions, opening, operations, places, world
+from hergomesh.game import body, missions, offices, opening, operations, places, world
 from hergomesh.game.rules import ENERGY_MAX
 from hergomesh.store import CENTER_ID
 from hergomesh.web import looks
@@ -28,6 +29,11 @@ def picture(app, player) -> dict:
         "missions": [dict(row) for row in missions.status(store, player["id"], now)],
         "job": _job(store, job, now) if job else None,
         "offers": [] if job else _offers(app, player, now),
+        "offices": [{"id": scene_id, "role": role, "holder": held and held["nickname"],
+                     "mine": bool(held) and held["player_id"] == player["id"],
+                     "left": round(held["until"] - now) if held else None}
+                    for scene_id, _, role, held in offices.listed(store, player["neighborhood_id"], now)],
+        "alarm": _alarm(store, player, now),
         "events": _events(app, player, now),
         "news": _news(store, now),
         "changes": [{name: change[name] for name in ("title", "hood", "wins", "closed", "person", "old_person",
@@ -49,9 +55,20 @@ def _me(store, player, now):
         "skills": [{"name": row["name"], "level": row["level"]} for row in body.skills(store, player["id"])],
         "skill_max": body.TOP_LEVEL,
         "tools": [row["name"] for row in body.tools(store, player["id"])],
+        "weakness": body.weakness(store, player["id"]),
         "theme": looks.theme(store, player["id"]),
         "fresh": opening.fresh(store, player["id"]),
     }
+
+
+def _alarm(store, player, now):
+    """The robbery that this player can still stop."""
+    raid = offices.alarm(store, player["id"], now)
+    if not raid:
+        return None
+    card = json.loads(store.one("SELECT data FROM jobs WHERE id=?", raid["job_id"])["data"])["card"]
+    return {"job": raid["job_id"], "title": card["title"], "left": round(raid["ends_at"] - now),
+            "obstacles": [{"name": o["name"], "fits": offices.fits(store, player["id"], o)} for o in card["obstacles"]]}
 
 
 def _scene(card):
@@ -61,15 +78,18 @@ def _scene(card):
 
 
 def _job(store, job, now):
+    raid = offices.raid(store, job.id)
     have, claims = operations.have(store, job), operations.listed(store, job)
     obstacles = [{"name": job.card["obstacles"][index]["name"],
                   "closed": [world.thing(store, thing_id)["name"]
                              for thing_id in job.card["obstacles"][index].get("closed", ())],
                   "way": operations.called(have[claims[index]]) if index in claims else None}
                  for index in job.seen]
-    return {**_scene(job.card), "who": job.card.get("who"), "state": job.state, "scene": job.scene_id,
+    return {**_scene(job.card), "who": world.who(job.card), "state": job.state, "scene": job.scene_id,
             "left": max(0, round(job.ends_at - now)) if job.state == "chase" else None,
             "hood": store.neighborhood(job.hood or store.player(job.player_id)["neighborhood_id"])["name"],
+            "raid": {"left": max(0, round(raid["ends_at"] - now))} if raid else None,
+            "movable": operations.movable(job) and not raid,
             "obstacles": obstacles, "more": len(job.seen) < len(job.card["obstacles"]),
             "secrets": [have[ref]["name"] for ref in job.found]}
 

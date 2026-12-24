@@ -11,7 +11,7 @@ import time
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import body, freetext, jail, opening, operations, places, world
+from hergomesh.game import body, freetext, jail, offices, opening, operations, world
 from hergomesh.game.errors import Refused, check_free
 
 log = logging.getLogger(__name__)
@@ -62,14 +62,15 @@ class Screens:
         """One small, one middle and one big scene that this player can start."""
         rows = self.store.all(
             "SELECT id, tier, card FROM scenes WHERE hidden=0 AND id NOT IN"
-            " (SELECT scene_id FROM jobs WHERE player_id=? AND won=1 AND ends_at>?) ORDER BY id",
-            player_id, self.clock() - operations.REST_SECONDS)
+            " (SELECT scene_id FROM jobs WHERE player_id=? AND won=1 AND ends_at>?"
+            " UNION ALL SELECT scene_id FROM offices WHERE player_id=? AND until>?) ORDER BY id",
+            player_id, self.clock() - operations.REST_SECONDS, player_id, self.clock())
         groups = [[row["id"] for row in rows if row["tier"] in tiers] for tiers in OFFERS]
         promised = opening.next_scene(self.store, player_id)
         if promised:
             groups[0] = [promised]
         hood = self.store.player(player_id)["neighborhood_id"]
-        return [(scene_id, places.card(self.store, scene_id, hood, self.clock()))
+        return [(scene_id, offices.card(self.store, scene_id, hood, self.clock()))
                 for scene_id in ((luck or self.names).choice(group) for group in groups if group)]
 
     def _scene_rows(self, offers):
@@ -100,6 +101,7 @@ class Screens:
             *(row for row in rows if row[0].data != "card"),  # this is the card
             (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),
             (Button(texts.BUTTON_SHOP, "shop"), Button(texts.BUTTON_GO, "go")),
+            *(((Button(texts.BUTTON_PLACES, "places"),),) if operations.movable(job) and self._other_hoods(job) else ()),
             (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))), note)
 
     def _chase_rows(self):
@@ -245,6 +247,8 @@ class Screens:
         job = self._job(player_id)
         if job.state == "chase":
             raise Refused("in_chase")
+        if offices.raid(self.store, job.id):
+            raise Refused("in_raid")
         return job
 
     async def _on_shop(self, tap):
@@ -370,6 +374,9 @@ class Screens:
         except Refused as refused:
             await self._send(tg_id, texts.REFUSED[refused.code])
             return
+        if isinstance(result, freetext.Held):
+            await self._hold(tg_id, None, result)
+            return
         await self._show_result(tg_id, None, player_id, result, fleeing)
         if not fleeing:
             await self._knock(tg_id, player_id, result, "")
@@ -381,6 +388,8 @@ class Screens:
             self._daily_progress(player_id, "play")
         if result.action_id:
             await self._after_plan(player_id, result)
+        if result.ousted:
+            await self._tell_ousted(result.ousted)
 
     def _result(self, player_id, result, fleeing):
         """The text and the buttons of a result."""
@@ -442,7 +451,9 @@ class Screens:
         if thrown:
             message_id = None  # the rest comes under the dice
         stats.seen(self.store, player_id, self.clock())
-        if reply.status == "done":
+        if isinstance(reply.result, freetext.Held):
+            await self._hold(tg_id, message_id, reply.result)
+        elif reply.status == "done":
             await self._show_result(tg_id, message_id, player_id, reply.result, fleeing)
             if not fleeing:
                 await self._knock(tg_id, player_id, reply.result, text)

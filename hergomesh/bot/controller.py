@@ -8,13 +8,15 @@ import asyncio
 import logging
 import random
 import time
+from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, screens, texts
+from hergomesh.bot import arrival, duty, screens, texts
 from hergomesh.bot.arrival import Arrival
+from hergomesh.bot.duty import Duty
 from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
-from hergomesh.game import body, city, court, freetext, heist, missions, opening, operations, plans, world
+from hergomesh.game import body, city, court, freetext, heist, missions, offices, opening, operations, plans, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -37,10 +39,10 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "heist": (), "top": (), "here": (), "escape": (),
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
-           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS}
+           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
-               *screens.BUTTONS, *arrival.BUTTONS}
+               *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -49,7 +51,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival):
+class App(Screens, Arrival, Duty):
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
                  link=None):
@@ -59,6 +61,7 @@ class App(Screens, Arrival):
         self._direct = out  # for the owner's reports, which the journal must not hold
         self.out = self._journaled(out) if journal else out
         self._labels = {}  # (chat, message) -> {button data: its words}
+        self.at = lambda tg_id: nullcontext()  # the web app puts what a player sees on their open page
         self.link = link  # None: nobody watches the connection
         self._alarmed_at = self._told_at = float("-inf")
         self.bot_username = bot_username
@@ -301,6 +304,7 @@ class App(Screens, Arrival):
 
     async def recover(self):
         """Call once at the start: explain the plans that the last stop cut off."""
+        offices.recover(self.store)
         for tg_id, message_id in plans.refund_open(self.store):
             await self._finish(tg_id, message_id, texts.RESTARTED)
         for row in self.store.all("SELECT tg_id, message_id FROM waiting"
@@ -364,7 +368,8 @@ class App(Screens, Arrival):
         elif command == "/me":
             await self._reply(tg_id, self._me(player),
                               (*self._escape_rows(player["id"]),
-                               (Button(texts.BUTTON_GYM, "gym"), Button(texts.BUTTON_NICK, "write:nick"))))
+                               (Button(texts.BUTTON_GYM, "gym"), Button(texts.BUTTON_OFFICES, "offices")),
+                               (Button(texts.BUTTON_NICK, "write:nick"),)))
             return
         elif command == "/people":
             await self._people(tg_id, player)
@@ -417,7 +422,8 @@ class App(Screens, Arrival):
         hood = self.store.neighborhood(player["neighborhood_id"])["name"]
         return "\n".join((texts.profile(player, hood, title, energy, self.clock()),
                           texts.belongings(body.skills(self.store, player["id"]),
-                                           body.tools(self.store, player["id"]))))
+                                           body.tools(self.store, player["id"])),
+                          texts.weakness(body.weakness(self.store, player["id"]))))
 
     def _rename(self, player, nickname):
         nickname = normalize(nickname)
@@ -976,7 +982,8 @@ class App(Screens, Arrival):
         await self._tell_outages(now)
         due = self.store.all(
             "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY id", now)
-        await asyncio.gather(self._end_chases(now), *(self._close(event["id"], now) for event in due))
+        await asyncio.gather(self._end_chases(now), self._end_raids(now), self._pay_offices(now),
+                             *(self._close(event["id"], now) for event in due))
         await asyncio.gather(*(self._flush(event_id) for event_id in list(self._dirty)))
         now = self.clock()  # the stories may have taken a while
         await self._open_heists(now)

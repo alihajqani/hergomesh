@@ -8,10 +8,10 @@ import json
 import random
 from dataclasses import dataclass, field
 
-from hergomesh.game import body, places, world
+from hergomesh.game import body, offices, places, world
 from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
-from hergomesh.game.rules import (DISASTER, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
+from hergomesh.game.rules import (DISASTER, ENERGY_MAX, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
                                   roll, won)
 
 DAY = 86400
@@ -103,6 +103,7 @@ class Result:
     before: str = ""  # the part of the story that was told above the dice
     broke: int | None = None  # the obstacle where the story turned
     change: dict | None = None  # what the neighborhood did after a win
+    ousted: dict | None = None  # the player who lost the office because of it
 
 
 # ---- jobs in the database
@@ -139,14 +140,17 @@ def current(store, player_id, now) -> Job | None:
     return _job(row) if row else None
 
 
-def _open(store, player_id, now) -> Job:
-    """The job of a player who may work on it now."""
+def _open(store, player_id, now, held=False) -> Job:
+    """The job of a player who may work on it now. A plan that waits for the answer of somebody
+    who holds the office stops everything else; only its own dice (`held`) go on."""
     check_free(store.player(player_id), now)
     job = current(store, player_id, now)
     if not job:
         raise Refused("no_job")
     if job.state == "chase":
         raise Refused("in_chase")
+    if not held and offices.raid(store, job.id):
+        raise Refused("in_raid")
     return job
 
 
@@ -162,18 +166,39 @@ def may_start(store, player_id, scene_id, now):
     if store.one("SELECT 1 FROM jobs WHERE player_id=? AND scene_id=? AND won=1 AND ends_at>?",
                  player_id, scene_id, now - REST_SECONDS):
         raise Refused("won_recently")
+    own = offices.mine(store, player_id, now)
+    if own and own["scene_id"] == scene_id:
+        raise Refused("own_office")
 
 
 def start(store, player_id, scene_id, now) -> Job:
     """Open the card of a scene. Looking is free: only steps cost energy."""
     may_start(store, player_id, scene_id, now)
     hood = store.player(player_id)["neighborhood_id"]
-    card = places.card(store, scene_id, hood, now)
+    card = offices.card(store, scene_id, hood, now)
     seen = [i for i, obstacle in enumerate(card["obstacles"]) if not obstacle["hidden"]]
     job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen, hood=hood)
     job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
                        " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
                        _data(job), now).lastrowid
+    return job
+
+
+def movable(job) -> bool:
+    """Nothing was done in this job yet, so it can still happen somewhere else."""
+    return job.state == "open" and not (job.steps or job.found or job.hints or job.helpers)
+
+
+def relocate(store, player_id, hood_id, now) -> Job:
+    """Take a new job to another neighborhood."""
+    job = _open(store, player_id, now)
+    if not movable(job):
+        raise Refused("job_begun")
+    if not store.neighborhood(hood_id):
+        raise Refused("unknown_hood")
+    job.card, job.hood = offices.card(store, job.scene_id, hood_id, now), hood_id
+    job.seen = [i for i, obstacle in enumerate(job.card["obstacles"]) if not obstacle["hidden"]]
+    _save(store, job)
     return job
 
 
@@ -234,6 +259,8 @@ def drop(store, player_id, now):
         raise Refused("no_job")
     if job.state == "chase":
         raise Refused("in_chase")
+    if offices.raid(store, job.id):
+        raise Refused("in_raid")
     store.run("UPDATE jobs SET state='dropped' WHERE id=?", job.id)
 
 
@@ -569,7 +596,10 @@ def _ways(store, job, claims, marks) -> list:
             continue
         if ref[0] == "s":  # a secret belongs to the obstacle where it was found
             index, place = map(int, ref[1:].split("."))
-            solution = obstacles[index]["solutions"][place]
+            solution = dict(obstacles[index]["solutions"][place])
+            who = job.card.get("who") or {}
+            if who.get("was"):  # the neighborhood knows its secrets under the name of the character
+                solution["text"] = solution["text"].replace(who["name"], who["was"])
         else:
             thing = world.thing(store, int(ref[1:]))
             solution = {"type": thing["type"], "id": thing["id"]}
@@ -586,32 +616,57 @@ def best_idea(store, job, claims, ideas):
     return None
 
 
-def _weigh(store, job, claims, idea):
-    """The marks, the references that helped, the solved halves and the odds of a plan."""
+def _weigh(store, job, claims, idea, guard=0):
+    """The marks, the references that helped, the solved halves and the odds of a plan. `guard` is
+    what the holder of the office takes off."""
     marks, used = _marks(store, job, claims, idea)
     halves = sum({"solved": 2, "idea": 1}.get(mark.state, 0) for mark in marks)
-    return marks, used, halves, Odds(needed(chance(halves, len(marks))), marks)
+    return marks, used, halves, Odds(needed(max(BASE_CHANCE, chance(halves, len(marks)) - guard)), marks)
 
 
-def plan_odds(store, player_id, claims, idea, now) -> Odds:
-    """How a plan stands before the dice: shown to the player while they roll."""
-    return _weigh(store, _open(store, player_id, now), claims, idea)[3]
+def plan_odds(store, player_id, claims, idea, now, guard=None) -> Odds:
+    """How a plan stands before the dice: shown to the player while they roll. `guard` is None for
+    a plan that did not wait for an answer."""
+    return _weigh(store, _open(store, player_id, now, guard is not None), claims, idea, guard or 0)[3]
+
+
+def hold(store, player_id, held, plan, now) -> Job:
+    """Pay for the plan, and keep it until the holder of the office has answered."""
+    job = _open(store, player_id, now)
+    with store.tx():
+        body.spend_energy(store, player_id, GO_COST, now)
+        job.ends_at = now + JOB_SECONDS
+        _save(store, job)
+        offices.begin_raid(store, job, held, plan, now)
+    return job
+
+
+def release(store, raid):
+    """A held plan cannot be carried out: give its energy back, once."""
+    with store.tx():
+        if not offices.raid(store, raid["job_id"]):
+            return
+        store.run("UPDATE players SET energy=MIN(?, energy+?) WHERE id=?", ENERGY_MAX, GO_COST, raid["player_id"])
+        offices.end_raid(store, raid["job_id"])
 
 
 def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near="",
-       written=False) -> Result:
+       written=False, guard=None) -> Result:
     """Carry out the plan. `claims` says which reference is used for which obstacle, and `idea`
     is an obstacle that a clever thought alone may half solve. `dice` are the dice that
     Telegram rolled; without them the game rolls. `near` is the story of a full plan that
     misses by one: it is not lost, the police notice and the chase decides. A plan that the player
-    wrote (`written`) pays more when it wins."""
-    job = _open(store, player_id, now)
+    wrote (`written`) pays more when it wins. With a `guard` the plan was held, and is paid."""
+    job = _open(store, player_id, now, guard is not None)
     obstacles = job.card["obstacles"]
-    marks, used, halves, odds = _weigh(store, job, claims, idea)
+    marks, used, halves, odds = _weigh(store, job, claims, idea, guard or 0)
     job.early = None  # its button was for this moment
     job.steps += 1
     with store.tx():
-        body.spend_energy(store, player_id, GO_COST, now)
+        if guard is None:
+            body.spend_energy(store, player_id, GO_COST, now)
+        else:
+            offices.end_raid(store, job.id)
         rolled = dice or roll(rng)
         result = Result(odds.chance, odds.need, rolled, won(rolled, odds.need), endings[0], layer, marks)
         if (not result.success and rolled != DISASTER and sum(rolled) == odds.need - 1
@@ -672,7 +727,9 @@ def _pay(store, job, result, now, ways):
     job.state, job.ends_at = "done", now
     _save(store, job, won=True)
     _record(store, job, result, now)
-    result.change = places.harden(store, job.scene_id, job.hood or player["neighborhood_id"], ways, now)
+    hood = job.hood or player["neighborhood_id"]
+    result.ousted = offices.robbed(store, job.scene_id, hood, job.player_id, ways, now)
+    result.change = places.harden(store, job.scene_id, hood, ways, now)
 
 
 # ---- the chase

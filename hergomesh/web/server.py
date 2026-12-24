@@ -84,6 +84,7 @@ def _wish(body) -> tuple:
 def application(app, stages, token) -> web.Application:
     """The routes. `app` is the game's App and `stages` is what it sends its messages to."""
     running = set()
+    app.at = stages.follow
 
     def guest(request):
         kind, _, data = request.headers.get("Authorization", "").partition(" ")

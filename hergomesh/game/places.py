@@ -138,14 +138,30 @@ def _new_person(own, change, luck):
     """Who was beaten by their own weakness loses the office; the next one has another name."""
     old = own["who"]["name"]
     new = luck.choice([name for name in seeds.NEW_PEOPLE if name != old])
+    rename(own, new)
+    change.update(old_person=old, person=new, role=own["who"]["role"])
+
+
+def rename(own, new, keep=None):
+    """Put somebody else in the place of the character of this card. `keep` is a secret about the
+    new person: it takes the place of the one about the old person, or joins the obstacle that
+    speaks of them, or else the first one that a secret can open."""
+    old = own["who"]["name"]
+    if keep:
+        about = [(o, place) for o in own["obstacles"] for place, s in enumerate(o["solutions"])
+                 if s["type"] == "secret" and old in s["text"]]
+        if about:
+            about[0][0]["solutions"][about[0][1]] = dict(keep)
+        else:
+            open_ones = [o for o in own["obstacles"] if not world.trained(o)]
+            next((o for o in open_ones if old in o["name"]), open_ones[0])["solutions"].append(dict(keep))
     own["who"]["name"] = new
     own["line"] = own["line"].replace(old, new)
     for obstacle in own["obstacles"]:
         obstacle["name"] = obstacle["name"].replace(old, new)
         for solution in obstacle["solutions"]:
-            if solution["type"] == "secret":
+            if solution["type"] == "secret" and solution != keep:
                 solution["text"] = solution["text"].replace(old, new)
-    change.update(old_person=old, person=new, role=own["who"]["role"])
 
 
 def _add_obstacle(store, own, change, luck):

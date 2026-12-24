@@ -4,13 +4,14 @@ The model reads the text, and then the same rules apply as for a button. Energy 
 together with the result, so a crash, a restart or a missing model costs the player nothing.
 """
 
+import json
 import random
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from hergomesh import judge
-from hergomesh.game import body, operations, tale, world
+from hergomesh.game import body, offices, operations, tale, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import clean_text
 
@@ -199,6 +200,8 @@ def _working(store, player_id, now):
         raise Refused("no_job")
     if job.state == "chase":
         raise Refused("in_chase")
+    if offices.raid(store, job.id):
+        raise Refused("in_raid")
     return job
 
 
@@ -338,7 +341,7 @@ async def door(store, referee, player_id, result, plan, clock):
     obstacle = job.card["obstacles"][index]
     answer = await referee.ask(judge.DOOR_PROMPT, {
         "player": store.player(player_id)["nickname"],
-        "scene": {"title": job.card["title"], "line": job.card["line"], "who": job.card.get("who")},
+        "scene": {"title": job.card["title"], "line": job.card["line"], "who": world.who(job.card)},
         "broke_at": obstacle["name"], "last_story": result.story, "plan": plan,
         "known": [s["text"] for s in obstacle["solutions"] if s["type"] == "secret"],
         **_colour(store, player_id)}, judge.parse_door, timeout=DOOR_SECONDS, task="پیام بعد از باخت")
@@ -348,9 +351,47 @@ async def door(store, referee, player_id, result, plan, clock):
     return (answer[0] | {"obstacle": obstacle["name"]}) if opened else None
 
 
-async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw, written, beats=None):
+@dataclass
+class Held:
+    """A plan that waits for the answer of the player whose place it is."""
+    job: object
+    holder: object
+
+
+async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw, written, beats=None, plan=""):
+    """Carry out the plan, or keep it when the player who holds the office can still answer."""
+    now = clock()
+    job = _working(store, player_id, now)
+    held = offices.watcher(store, job, job.hood or store.player(player_id)["neighborhood_id"], now)
+    if not held:
+        return await _roll(store, player_id, claims, idea, endings, layer, clock, rng, throw, written, beats)
+    job = operations.hold(store, player_id, held, {
+        "claims": list(claims.items()), "idea": idea, "endings": endings, "layer": layer, "written": written,
+        "beats": beats and beats | {"lines": list(beats["lines"].items())}, "plan": plan}, now)
+    return Held(job, held)
+
+
+async def settle(store, raid, clock, rng, throw):
+    """The dice of a plan that was held. None when the player is busy: then it is tried again."""
+    plan = json.loads(raid["data"])
+    beats = plan["beats"] and plan["beats"] | {"lines": {i: tuple(pair) for i, pair in plan["beats"]["lines"]}}
+    try:
+        return await _roll(store, raid["player_id"], dict(plan["claims"]), plan["idea"], plan["endings"],
+                           plan["layer"], clock, rng, throw, plan["written"], beats, raid["guard"])
+    except Refused as refused:
+        if refused.code == "busy":
+            offices.later(store, raid["job_id"])
+            return None
+        operations.release(store, raid)
+        raise
+    except Exception:
+        operations.release(store, raid)
+        raise
+
+
+async def _roll(store, player_id, claims, idea, endings, layer, clock, rng, throw, written, beats=None, guard=None):
     """Show the odds, roll and carry out the plan. A story in `beats` starts above the dice."""
-    odds = operations.plan_odds(store, player_id, claims, idea, clock())
+    odds = operations.plan_odds(store, player_id, claims, idea, clock(), guard)
     near = judge.near_ending(store.player(player_id)["nickname"])
     obstacles = operations.current(store, player_id, clock()).card["obstacles"]
     getaway = {index for index, obstacle in enumerate(obstacles) if obstacle.get("getaway")}
@@ -359,7 +400,7 @@ async def _go(store, player_id, claims, idea, endings, layer, clock, rng, throw,
         odds.open, odds.told = telling.open, telling.told
         endings, near = (telling.win, telling.lose), telling.near
     dice = await throw_dice(store, player_id, throw, odds)
-    result = operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice, near, written)
+    result = operations.go(store, player_id, claims, idea, endings, layer, clock(), rng, dice, near, written, guard)
     result.before, result.broke = telling.before, telling.turn
     return result
 
@@ -388,7 +429,7 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
     _need_energy(store, player_id, operations.GO_COST, now)
     facts = {
         "player": store.player(player_id)["nickname"], "plan": text,
-        "scene": {"title": job.card["title"], "line": job.card["line"], "who": job.card.get("who")},
+        "scene": {"title": job.card["title"], "line": job.card["line"], "who": world.who(job.card)},
         "obstacles": [{"n": i + 1, "name": o["name"]} for i, o in enumerate(job.card["obstacles"])],
         "have": _has(store, job), **_colour(store, player_id)}
     with busy(store, player_id):
@@ -408,7 +449,7 @@ async def final(store, referee, player_id, text, clock, rng, throw=None) -> Repl
     return Reply("done", result=await _go(
         store, player_id, claims, operations.best_idea(store, job, claims, data["ideas"]),
         (data.get("success_text"), data.get("fail_text")), layer, clock, rng, throw, written=True,
-        beats=data["tale"]))
+        beats=data["tale"], plan=text))
 
 
 async def _flee(store, job, idea, endings, layer, clock, rng, throw):

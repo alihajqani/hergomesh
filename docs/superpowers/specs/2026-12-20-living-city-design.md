@@ -186,7 +186,7 @@ Caught means half the reward is lost, and 30 minutes in jail. No answer means a 
 - Scenes can add other skills, such as forging. They start at 0.
 - **Training:** once a day per skill, 1 energy. Three training days raise the level by one. A gap of more than 2 days resets the progress, but never the level.
 - **Coins instead of time:** a coach gives one level for 400 × the next level, once every 3 days per skill.
-- **Weakness:** each player gets one at random from a fixed list of about 40 harmless, funny ones. The player sees it on `/me`. The game never asks for a real fear. After a won attack that used it, the player gets a new one.
+- **Weakness:** each player gets one at random from a fixed list of 32 harmless, funny ones. The player sees it on `/me`. The game never asks for a real fear. After a won attack that used it, the player gets a new one.
 
 ## 7. Against another player
 
@@ -235,7 +235,9 @@ Without a model, the used secret is removed and the other solutions stay.
 - The scene of the first minute never changes, because its first obstacle must open for every new player. **(call)**
 - The result, the card and the page say what was closed, never the new weakness.
 
-Not built yet: repairs that the model writes, `/merge`, and going to the bank of another neighborhood.
+**Other neighborhoods.** A new job starts in the player's own neighborhood. Before its first step, a button on the card moves it to the same place in one of the eight liveliest neighborhoods, with the pay, the repairs and the office holder of that place.
+
+Not built yet: repairs that the model writes, and `/merge`.
 
 **A started job is safe.** It keeps the scene as it was when the job began, so nobody loses three days of work because someone else won first.
 
@@ -253,9 +255,12 @@ The owner's example: a certain player *is* the bank manager in this area.
 
 - Some characters of the ready scenes are offices, such as bank manager or prison guard. Each neighborhood has one holder per office.
 - A free office is taken for 500 coins and lasts 7 days. It pays 100 coins a day. A player holds one office at a time.
-- A job takes place in the player's own neighborhood. If another player holds the office there, they are told when the operation starts and have 10 minutes to answer. A good answer takes 10% off the chance; using a fitting tool or skill takes off 10% more.
+- An office is taken only in the player's own neighborhood. Who moves away keeps it until its days are over.
+- The holder stands on the card in place of the ready character. If another player holds the office of a place, they are told when the operation starts and have 10 minutes to put a guard on one obstacle, with a button. The guard takes 10% off the chance, or 20% if the holder owns a tool or skill that fits this obstacle. They can also let it go.
+- The dice wait for the answer in the table `raids`, so a restart does not lose the operation. A holder who cannot answer (no private chat, "do not disturb", jail, hospital, or a message that did not arrive) does not delay it: the dice fall at once.
 - The holder's own weakness replaces the character's. The robber must scout it.
 - A successful robbery ends the holder's time in office. Stopping one pays 100 coins, at most once a day.
+- Not built yet: a defence in the holder's own words, rated by the model. It needs a prompt trial first.
 
 All numbers here are **(call)**.
 
@@ -297,7 +302,7 @@ The model never decides who wins and never sets a number of coins. It answers th
 - The same stack: Python, aiogram, SQLite, one process. No new package.
 - New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests, offices. The name `posts` is taken: that table says where stories were shown.
 - A job stores its own copy of the scene.
-- Deadlines of chases and contests are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
+- Deadlines of chases, contests and robberies of an office are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
 - Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.
 - New game modules know nothing about Telegram or the network. `controller.py` already has 873 lines, so the new screens go into their own module.
 - The ready scenes live in one data file. Persian player texts stay in `texts.py`. The prompts for operations get their own module beside `referee.py`.

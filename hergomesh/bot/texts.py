@@ -6,6 +6,7 @@ from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAIN
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
+from hergomesh.game.offices import GUARD_SECONDS, PAY as OFFICE_PAY, PRICE as OFFICE_PRICE
 from hergomesh.game.world import COSTS, reward, trained as only_training
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
                                   CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, fa, chain_bonus,
@@ -49,6 +50,15 @@ REFUSED = {
     "in_chase": "پلیس دنبالته! اول فرار کن.",
     "unknown_scene": "همچین کاری دیگه تو شهر نیست.",
     "won_recently": "این یکی رو همین هفته زدی و همه حواسشون جمعه. یه هفته بعد.",
+    "in_raid": "نقشه‌ت در حال اجراست و صاحب اون‌جا خبردار شده. حداکثر ۱۰ دقیقه صبر کن تا تاس بیفته.",
+    "guard_late": "دیگه دیر شده؛ این ماجرا تموم شده.",
+    "no_office": "همچین نقشی تو شهر نداریم.",
+    "office_have": "تو که یه نقش داری! هر نفر یه نقش.",
+    "office_taken": "یکی زودتر از تو این نقش رو گرفته. تا آخر هفته‌ش صبر کن، یا برو سراغش!",
+    "office_job": "یه نقشه‌ی باز برای همین‌جا داری. اول اون رو تموم کن یا ولش کن.",
+    "own_office": "این‌جا دست خودته! از خودت که نمی‌تونی بدزدی.",
+    "job_begun": "دست به کار شدی و دیگه نمی‌شه جاش رو عوض کرد. ولش کن و از اول بردار.",
+    "unknown_hood": "همچین محله‌ای نداریم.",
     "nothing_left": "هرچی بود رو فهمیدی. وقتشه دست به کار بشی.",
     "old_plan": "این دکمه مال یه نقشه‌ی قدیمیه. اگه هنوز کاری دستته، «🎬 اجرای نقشه» رو بزن.",
     "unknown_thing": "همچین چیزی پیدا نمی‌شه.",
@@ -921,6 +931,91 @@ def remembered(change):
         lines.append(f"• یه مانع تازه هم گذاشتن: {change['added']}.")
     harder = "کار نفر بعدی سخت‌تره، ولی پولش شده" if change["closed"] or change["added"] else "پولش برای نفر بعدی شده"
     return [*lines, f"{harder} {fa(change['pay'])} سکه."]
+
+
+BUTTON_OFFICES = "💼 نقش‌های محله"
+BUTTON_LET_GO = "🤷 بی‌خیال، بذار بزنه"
+BUTTON_PLACES = "📍 یه محله‌ی دیگه"
+MOVED_JOB = "📍 رفتی سراغ این محله. مانع‌هاش ممکنه فرق کنه."
+OFFICE_ENDED = "💼 یه هفته‌ت تموم شد و نقشت آزاد شد. حقوقت رو کامل گرفتی. اگه هنوز می‌خوایش، دوباره بگیرش."
+RAID_BACK = "نقشه‌ت اجرا نشد. انرژیش برگشت و کارت سر جاشه."
+RAID_RUNS = "🏃 زد و در رفت! پلیس دنبالشه. تا تکلیفش معلوم بشه، هنوز سر جاتی."
+
+
+def weakness(text):
+    return f"😳 ضعفت (فقط خودت می‌دونی): {text}."
+
+
+def office_button(role):
+    return f"💼 {role} شو ({fa(OFFICE_PRICE)} سکه)"
+
+
+def offices(hood, rows, own, now):
+    """The offices of a neighborhood; `rows` are (scene id, title, role, the holder or None)."""
+    lines = [f"💼 نقش‌های {hood}:", ""]
+    for scene_id, _, role, holder in rows:
+        if own and holder and holder["player_id"] == own["player_id"]:
+            days = max(1, math.ceil((own["until"] - now) / 86400))
+            lines.append(f"• {role}: خودت، {fa(days)} روز دیگه")
+        else:
+            lines.append(f"• {role}: {holder['nickname'] if holder else 'خالیه'}")
+    return "\n".join([*lines, "", (
+        f"نقش یه هفته مال توئه و روزی {fa(OFFICE_PAY)} سکه حقوق داره. وقتی یکی بخواد به محل کارت بزنه، خبردار می‌شی و "
+        f"{fa(GUARD_SECONDS // 60)} دقیقه وقت داری جلوش رو بگیری. اگه موفق بشه، نقشت می‌پره.")])
+
+
+def office_taken(role, hood):
+    return (f"💼 تبریک! از الان {role} {hood} تویی.\n"
+            f"روزی {fa(OFFICE_PAY)} سکه حقوق می‌گیری. حواست به پیام‌ها باشه: اگه یکی بخواد به محل کارت بزنه، "
+            f"{fa(GUARD_SECONDS // 60)} دقیقه وقت داری نگهبان بذاری.")
+
+
+def office_news(nickname, role):
+    return f"💼 {nickname} شد {role} محله! هرکی می‌خواد سراغش بره، بدونه که خبردار می‌شه."
+
+
+def ousted(role):
+    return f"💥 کارشون رو کردن و از دستت در رفتن! دیگه {role} نیستی. از «{BUTTON_OFFICES}» می‌تونی دوباره شروع کنی."
+
+
+def ousted_news(nickname, role):
+    return f"💥 {nickname}، {role} محله، رودست خورد و برکنار شد. جاش خالیه!"
+
+
+def raid_waits(nickname, role):
+    return (f"🚨 {nickname}، {role}، بو برده! حداکثر {fa(GUARD_SECONDS // 60)} دقیقه وقت داره جلوت رو بگیره. "
+            "تاس بعدش می‌افته و خودم خبرت می‌کنم.")
+
+
+def robbery_alarm(title):
+    return (f"🚨 همین الان یکی داره به محل کارت می‌زنه: «{title}»!\n"
+            f"{fa(GUARD_SECONDS // 60)} دقیقه وقت داری. نگهبان رو کجا بذارم؟\n"
+            "🛡 یعنی خودت فوت و فنش رو بلدی و اون‌جا دو برابر اثر داره.")
+
+
+def guard_button(name, fits):
+    return f"{'🛡' if fits else '👮'} {name}"
+
+
+def guard_set(off):
+    return f"👮 نگهبان رفت سر جاش. شانس دزد {fa(off)}٪ کم شد. صبر کن..." if off else "🤷 باشه، گذاشتیم به حال خودش..."
+
+
+def raid_answer(off):
+    return f"👮 نگهبان گذاشت و شانست {fa(off)}٪ کم شد." if off else "😴 کسی جلوت رو نگرفت."
+
+
+def raid_stopped(guarded, paid):
+    text = "🎉 جلوش رو گرفتی! دزد دست خالی رفت." if guarded else "😮 شانس آوردی! خودش خراب کرد و دست خالی رفت."
+    return text + (f"\n💰 +{fa(paid)} سکه پاداش." if paid else "")
+
+
+def places(title):
+    return f"📍 «{title}» رو تو کدوم محله انجام می‌دی؟ هرجا مانع‌ها و پولش فرق داره."
+
+
+def place_button(hood, pay, holder):
+    return f"{hood}، {fa(pay)} سکه" + (f"، دست {holder}" if holder else "")
 
 
 def _paid(result):
