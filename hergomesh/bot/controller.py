@@ -13,13 +13,14 @@ from contextlib import nullcontext
 from hergomesh import digest, news, stats
 from hergomesh.bot import arrival, detective, duty, fight, screens, texts, today
 from hergomesh.bot.arrival import Arrival
+from hergomesh.bot.dare import Dares
 from hergomesh.bot.detective import Detective
 from hergomesh.bot.duty import Duty
 from hergomesh.bot.fight import Fights
-from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
+from hergomesh.bot.messages import Button, Card, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
 from hergomesh.bot.today import Today
-from hergomesh.game import body, city, court, fights, freetext, heist, missions, officer, offices, opening, operations, plans, whodunit, world
+from hergomesh.game import body, city, court, dares, fights, freetext, heist, missions, officer, offices, opening, operations, plans, whodunit, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -55,7 +56,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights, Today, Detective):
+class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
     BIG_STORY = BIG_STORY
 
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
@@ -69,6 +70,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
         self._labels = {}  # (chat, message) -> {button data: its words}
         self.at = lambda tg_id: nullcontext()  # the web app puts what a player sees on their open page
         self.link = link  # None: nobody watches the connection
+        self.inline = False  # the owner turned inline mode on, so there are dares
+        self._showing = set()  # dares whose card is being edited
+        self._forgot_at = float("-inf")  # when old names were last deleted
         self._alarmed_at = self._told_at = float("-inf")
         self.bot_username = bot_username
         self.owner_id = owner_id
@@ -93,7 +97,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
 
     async def _reply(self, tg_id, text, buttons=()):
         """A private message. Without buttons of its own it brings the menu keys."""
-        return await self.out(Send(tg_id, text, tuple(buttons), () if buttons else texts.KEYS))
+        return await self.out(Send(tg_id, text, tuple(buttons), () if buttons else self._keys()))
 
     async def _finish(self, chat_id, message_id, text, buttons=(), note=None):
         """Replace a waiting message, or send a new one if it never arrived."""
@@ -153,6 +157,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
         return send
 
     def _note(self, message, result):
+        if isinstance(message, Card):  # its text has Telegram names
+            self.journal.write("edit", message.note, actor=texts.KEY_DARE, **({"failed": True} if result is None else {}))
+            return
         actor = self._who(message.chat_id)
         if isinstance(message, Roll):
             self.journal.write("dice", fa(result) if result else "نرسید", actor=actor)
@@ -217,7 +224,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
             text = texts.REPORT_EMPTY
         else:
             return
-        await self._direct(Send(self.owner_id, text, (), texts.KEYS if asked else ()))
+        await self._direct(Send(self.owner_id, text, (), self._keys() if asked else ()))
 
     def _player(self, tg_id, neighborhood_id=CENTER_ID):
         """The player for this Telegram account, made on first contact."""
@@ -317,6 +324,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
         """Call once at the start: explain the plans that the last stop cut off."""
         offices.recover(self.store)
         fights.recover(self.store)
+        dares.wait_for_taps(self.store, self.clock())
         for tg_id, message_id in plans.refund_open(self.store):
             await self._finish(tg_id, message_id, texts.RESTARTED)
         for row in self.store.all("SELECT tg_id, message_id FROM waiting"
@@ -380,6 +388,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
             return
         if command == "/paper":
             await self._show_paper(tg_id, player["id"])
+            return
+        if command == "/dare" or (command == "/start" and arg == "dare"):
+            await self._show_dare_help(tg_id)
             return
         if command == "/start" and arg == "daily":  # from the card of a friend
             if opening.fresh(self.store, player["id"]):
@@ -1038,7 +1049,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective):
         due = self.store.all(
             "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY id", now)
         await asyncio.gather(self._end_chases(now), self._end_raids(now), self._end_fights(now),
-                             self._pay_offices(now), self._tell_cases(now),
+                             self._pay_offices(now), self._tell_cases(now), self._tick_dares(now),
                              *(self._close(event["id"], now) for event in due))
         await asyncio.gather(*(self._flush(event_id) for event_id in list(self._dirty)))
         now = self.clock()  # the stories may have taken a while

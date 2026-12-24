@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from hergomesh.game import daily
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
+from hergomesh.game.dares import CAUGHT, DAILY as HONOR_DAILY, PASSED, START as HONOR
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
@@ -98,6 +99,12 @@ REFUSED = {
     "case_accused": "یه بار گفتی کار کی بوده. حرف مرد یکیه!",
     "case_open": "پرونده‌ی این کار هنوز بازه. بذار تموم بشه، بعد پز بده!",
     "case_not_you": "این که کار تو نبود!",
+    "dare_own": "این قلک رو باید حریفت بپاد، نه خودت!",
+    "dare_taken": "یکی زودتر از تو نگهبان گذاشت. تو رأی بده!",
+    "dare_over": "این کُری دیگه تموم شده.",
+    "dare_not_yours": "این تلافیه و مال یکی دیگه‌ست. تو رأی بده!",
+    "dare_vote": "تو خودت وسط دعوایی! رأی مال تماشاچی‌هاست.",
+    "dare_flag": "این دعوا مال تو نیست که پرچم سفید بزنی.",
     "scene_limit": "امروز سه تا کار تازه ساختی. فردا باز هم بساز، یا یکی از کارهای شهر رو بردار.",
 }
 
@@ -113,9 +120,12 @@ KEY_TOP = "🏆 پولدارها"
 KEY_MISSIONS = "🎯 کارهای امروز"
 KEY_HELP = "❔ راهنمای کوتاه"
 KEY_DAILY = "🧩 نقشه‌ی روز"
+KEY_DARE = "🥊 کُری"
 KEYS = ((KEY_JOBS, KEY_DAILY), (KEY_PEOPLE, KEY_MISSIONS), (KEY_ME, KEY_TOP, KEY_HELP))
+KEYS_WITH_DARE = (*KEYS, (KEY_DARE,))  # when inline mode is on
 COMMAND_OF = {KEY_JOBS: "/plan", KEY_PEOPLE: "/people", KEY_ME: "/me", KEY_TOP: "/top",
               KEY_DAILY: "/daily", "روزنامه": "/paper", "پرونده": "/case", "کار کی بود؟": "/case",
+              KEY_DARE: "/dare", "کُری": "/dare", "کری": "/dare",
               KEY_MISSIONS: "/missions", KEY_HELP: "/help", "ماموریت": "/missions",
               "مأموریت": "/missions", "راهنما": "/help"}
 
@@ -154,6 +164,7 @@ PRIVATE_MENU = (("plan", "یه کار خلاف"), ("daily", "نقشه‌ی رو�
                 ("people", "آدم‌های شهر"), ("me", "وضعیتت"), ("top", "بهترین‌ها"),
                 ("nick", "عوض کردن اسم"), ("bounty", "جایزه گذاشتن روی سر یکی"),
                 ("bail", "درآوردن یکی از زندان"))
+DARE_MENU = ("dare", "کُری با رفیق‌ها")  # joins the private menu when inline mode is on
 GROUP_MENU = (("heist", "سرقت گروهی"), ("top", "بهترین‌ها"), ("plan", "نقشه کشیدن (تو پیوی)"),
               ("here", "این‌جا محله‌ی منه"), ("settings", "تنظیم رویدادها (فقط ادمین)"))
 
@@ -597,6 +608,9 @@ def stats(numbers):
         f"گروه‌هایی که بات رو برداشتن: {fa(numbers['removed'])}",
         f"نقشه‌ی روز، حل‌کرده‌های امروز: {share(numbers['daily'])}",
         f"تازه‌واردهایی که با کارت یه دوست اومدن: {fa(numbers['invited'])}",
+        f"🥊 کُری: {fa(numbers['dares']['cards'])} کارت، {fa(numbers['dares']['finished'])} تموم‌شده، "
+        f"{fa(numbers['dares']['people'])} نفر",
+        f"تلافی تا ۲۴ ساعت بعد از هر کُری: {share(numbers['dares']['rate'])}",
         f"حمله‌هایی که جواب زنده گرفتن: {share(numbers['answered'])}",
         f"میانه‌ی اعضای هر سرقت: {fa(numbers['crew'])}",
         f"نقشه‌ها به تفکیک لایه‌ی داور: {layers or 'هنوز نقشه‌ای نیست'}",
@@ -1560,3 +1574,160 @@ def officer_chase(about):
     if about["heat"]:
         return f"👮 باز هم {about['name']} دنبالته! {MOODS[about['heat']]}"
     return f"👮 باز هم {about['name']} دنبالته. قیافه‌ت رو خوب یادشه."
+
+
+# ---- the dare
+
+BUTTON_FLAG = "🏳 پرچم سفید"
+BUTTON_REVENGE = "🥊 تلافی"
+BUTTON_DARE_TOO = "🥊 من هم کُری می‌خونم"
+BUTTON_DARE_SEND = "🥊 یه چت انتخاب کن"
+DARE_AGAIN = "تلافی"  # the word that opens the list for a revenge
+DARE_FOR_RIVAL = "فقط برای حریف دست قبل"
+DARE_OFF = "🥊 کُری هنوز روشن نشده. یه کم دیگه بیا."
+DARE_NO_CHANNEL = "کُری مال گروه و چته، نه کانال"
+DARE_GONE = "این کارت قدیمیه. یه کُری تازه بخون!"
+DARE_WAYS = {"door": "در", "window": "پنجره", "roof": "پشت‌بوم"}
+DARE_AT = {"door": "جلوی در", "window": "پشت پنجره", "roof": "روی پشت‌بوم"}
+_DARE_ICONS = {"door": "🚪", "window": "🪟", "roof": "🏠"}
+DARE_LINES = {
+    "door": ("از در میام. زنگ هم می‌زنم که نگی خبر ندادی.", "از در میام. حال ندارم از دیوار برم بالا.",
+             "از در میام، مثل آدم. کفشم رو هم درمیارم.", "از در میام. کلیدش زیر گلدونه، خودم دیدم."),
+    "window": ("از پنجره میام. چفت نداره، خودم دیدم.", "از پنجره میام. پرده رو بزن کنار که راحت باشم.",
+               "از پنجره میام. گلدون‌ها رو بردار که نشکنه.", "از پنجره میام. بازش بذار، هوا هم خوبه."),
+    "roof": ("از پشت‌بوم میام. نردبونم رو هم آوردم.", "از پشت‌بوم میام. کولرت رو هم سر راه خاموش می‌کنم.",
+             "از پشت‌بوم میام. رخت‌هات رو جمع کن که خیس نشه.", "از پشت‌بوم میام. گربه‌ی محل هم باهامه."),
+}
+DARE_NOBODY = "⌛ یه شبانه‌روز گذشت و هیچ‌کس جرئت نکرد جلوی {} وایسه."
+DARE_NO_SHOW = "⌛ یه شبانه‌روز گذشت و حریف {} پیداش نشد."
+DARE_FLAGGED = "🏳 {} پرچم سفید زد و این دعوا تموم شد."
+DARE_GUARDED = "🛡 نگهبانت رفت {}. تا یه دقیقه‌ی دیگه معلوم می‌شه!"
+DARE_STILL = "🛡 نگهبانت {} وایساده و جاش عوض نمی‌شه. یه کم صبر کن!"
+DARE_VOTED = {True: "رأیت ثبت شد: راست می‌گه", False: "رأیت ثبت شد: بلوفه"}
+DARE_FLAG_UP = "🏳 پرچم سفیدت بالاست. حریفت دیگه نمی‌تونه برات تلافی بفرسته، مگه خودت دوباره شروع کنی."
+DARE_YOUR_TURN = ("🥊 نوبت توئه! حریفت نگهبان رو درست گذاشته بود و گرفتت.\n"
+                  "دکمه رو بزن، همون چت رو انتخاب کن و تلافی کن.")
+
+
+def dare_help(username):
+    return ("🥊 کُری، سر آبرو\n"
+            "یواشکی یه راه انتخاب می‌کنی: در، پنجره یا پشت‌بوم. بعد به رفیقت می‌گی از کجا میای؛ راست یا بلوف! "
+            "اون هم با یه ضربه نگهبان می‌ذاره.\n"
+            f"• رد بشی، {fa(PASSED)} آبرو ازش می‌گیری. گیر بیفتی، {fa(CAUGHT)} تا ازت می‌گیره.\n"
+            f"• هر شنبه همه {fa(HONOR)} تا آبرو دارن. از یه نفر روزی بیشتر از {fa(HONOR_DAILY)} تا نمی‌شه گرفت.\n"
+            "• تو گروه، بقیه رأی می‌دن که راست می‌گه یا بلوفه.\n\n"
+            f"تو هر چتی بنویس @{username} و یه فاصله بزن تا لیستت باز بشه. لیست رو فقط خودت می‌بینی.")
+
+
+def dare_name(name, somebody="یکی"):
+    """A Telegram name keeps its own direction, so a Latin one does not turn the line around."""
+    return f"\u2068{name or somebody}\u2069"
+
+
+def dare_row(claim, real, targeted):
+    """The title and the hint of a row in the list, which only the attacker sees."""
+    hint = "✅ راستشه" if claim == real else f"🎭 بلوفه؛ از {DARE_WAYS[real]} میام"
+    return f"می‌گم از {DARE_WAYS[claim]} میام", f"{hint} ({DARE_FOR_RIVAL})" if targeted else hint
+
+
+def dare_guard_label(way):
+    return f"{_DARE_ICONS[way]} {DARE_WAYS[way]}"
+
+
+def dare_vote_label(honest, count):
+    return ("✅ راست می‌گه" if honest else "🎭 بلوفه") + (f" ({fa(count)})" if count else "")
+
+
+def _dare_tale(card, attacker, rival):
+    """How the round went, for the card."""
+    came, stood, honest = DARE_WAYS[card.real], DARE_AT[card.guard], card.claim == card.real
+    if card.state == "caught":
+        return (f"🛡 {rival} گرفتش!\n{attacker} از {came} اومد و صاف خورد به نگهبان. "
+                + ("راستش رو گفته بود و حریف باور کرد." if honest else "بلوف زده بود، ولی دستش رو خوندن."))
+    if honest:
+        why = "راستش رو گفته بود و حریف باور نکرد!"
+    elif card.guard == card.claim:
+        why = "بلوفش گرفت!"
+    else:
+        why = "بلوفش لو رفت، ولی نگهبان جای اشتباهی بود."
+    return f"💰 {attacker} رد شد!\nنگهبان {rival} {stood} بود و {attacker} از {came} اومد. {why}"
+
+
+def _dare_votes(card):
+    honest, bluff = card.votes
+    if not honest + bluff:
+        return ""
+    sides = [(f"{fa(count)} نفر {'گفت' if count == 1 else 'گفتن'} {word}" if count else f"هیچ‌کس نگفت {word}")
+             for count, word in ((honest, "راست می‌گه"), (bluff, "بلوفه"))]
+    line = f"🗳 {' و '.join(sides if honest else reversed(sides))}."
+    if honest == bluff:
+        return line
+    return f"{line} " + ("حق با بیشتری‌ها بود." if (honest > bluff) == (card.claim == card.real) else "بیشتری‌ها گول خوردن!")
+
+
+def _dare_honor(card, attacker, rival):
+    points = CAUGHT if card.state == "caught" else PASSED
+    winner = rival if card.state == "caught" else attacker
+    if card.moved:
+        won = f"🎖 {fa(card.moved)} آبرو رسید به {winner}."
+    elif card.honor[0 if card.state == "caught" else 1] == 0:
+        won = "🎖 بازنده دیگه آبرویی نداشت که بره!"
+    else:
+        won = f"🎖 از یه نفر روزی بیشتر از {fa(HONOR_DAILY)} آبرو نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
+    return f"{won} الان {attacker} {fa(card.honor[0])} تا داره و {rival} {fa(card.honor[1])} تا."
+
+
+def _dare_score(card, attacker, rival):
+    return f"📒 حساب دونفره: {attacker} {fa(card.score[0])}، {rival} {fa(card.score[1])}"
+
+
+def dare(card):
+    attacker, rival = dare_name(card.attacker), dare_name(card.rival, "حریف")
+    if card.state == "expired":
+        return (DARE_NO_SHOW if card.targeted else DARE_NOBODY).format(attacker)
+    if card.state == "peace":
+        return DARE_FLAGGED.format(dare_name(card.flagged))
+    if card.state in ("passed", "caught"):
+        parts = [_dare_tale(card, attacker, rival), _dare_votes(card),
+                 f"{_dare_honor(card, attacker, rival)}\n{_dare_score(card, attacker, rival)}",
+                 DARE_FLAGGED.format(dare_name(card.flagged)) if card.flagged is not None else ""]
+        return "\n\n".join(part for part in parts if part)
+    lines = [f"🥊 {attacker} چشمش به قلکته و کُری می‌خونه:\n«{DARE_LINES[card.claim][card.line % len(DARE_LINES[card.claim])]}»"]
+    if card.past[0]:
+        lines.append(f"📒 از {fa(card.past[0])} کُری قبلیش، {fa(card.past[1])} تا راست بوده.")
+    if card.state == "guarded":
+        lines.append(f"🛡 {rival} نگهبانش رو گذاشت! تا یه دقیقه‌ی دیگه معلوم می‌شه.")
+    elif not card.targeted:
+        lines.append("نگهبان رو کجا می‌ذاری؟ " + ("هرکی زودتر بزنه، حریفشه." if card.crowd else "راست می‌گه یا بلوفه؟"))
+    elif card.rival:
+        lines.append(f"این تلافیه و فقط {rival} می‌تونه نگهبان بذاره.\n{_dare_score(card, attacker, rival)}")
+    else:
+        lines.append("این تلافیه و فقط حریف دست قبل می‌تونه نگهبان بذاره.")
+    if card.crowd:
+        lines.append("بقیه رأی بدین: راست می‌گه یا بلوفه؟")
+    return "\n\n".join(lines)
+
+
+def dare_popup(card):
+    """What the rival reads right after the round. Without names, because the journal keeps it."""
+    if card.state == "caught":
+        return f"🛡 گرفتیش! از {DARE_WAYS[card.real]} اومد و نگهبانت همون‌جا بود."
+    return f"💸 از دستت در رفت! از {DARE_WAYS[card.real]} اومد و نگهبانت {DARE_AT[card.guard]} بود."
+
+
+def dare_act(dare_id, act):
+    """What somebody tapped, for the journal."""
+    what = {"f": "پرچم سفید", "v1": "رأی: راست می‌گه", "v0": "رأی: بلوفه"}.get(act)
+    return f"کُری {fa(dare_id)}، {what or 'نگهبان ' + tuple(DARE_AT.values())[int(act[1])]}"
+
+
+def dare_note(card):
+    """The card without names, for the journal."""
+    votes = f"، رأی‌ها: راست {fa(card.votes[0])}، بلوف {fa(card.votes[1])}" if sum(card.votes) else ""
+    return {
+        "open": f"کارت کُری {fa(card.id)} بازه{votes}",
+        "guarded": f"کارت کُری {fa(card.id)}: نگهبان گذاشته شد{votes}",
+        "passed": f"کارت کُری {fa(card.id)}: مهاجم رد شد{votes}",
+        "caught": f"کارت کُری {fa(card.id)}: مهاجم گیر افتاد{votes}",
+        "peace": f"کارت کُری {fa(card.id)}: پرچم سفید",
+        "expired": f"کارت کُری {fa(card.id)}: یه شبانه‌روز گذشت و کسی نگهبان نذاشت"}[card.state]

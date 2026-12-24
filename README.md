@@ -3,6 +3,7 @@
 A game of chaos inside Telegram, played in Persian. There is one shared city on one server, and every Telegram group is one of its neighborhoods. Players use nicknames to rob, betray and sue each other. An AI referee rates free-text plans and tells the stories.
 
 - **In a group, with buttons:** group heists with a secret betrayal, a court, a robbery whose thief the group has to find, city-wide events and a night newspaper.
+- **With a friend, in any chat:** a dare («کُری»). Say which way you will break in, true or not; your friend places one guard. The bot does not have to be in that chat.
 - **Every day, for the whole city:** one puzzle, the plan of the day. Everybody gets the same four obstacles and seven things, and three tries. There are no dice, so results can be compared, and the result card gives nothing away.
 - **In private chat, with free text or buttons:** a player takes on an operation, such as robbing the bank. They scout, train, get tools and then write the final plan. The chance to win comes from how many obstacles they can really solve; big jobs also need days in the gym. Buying by text first shows the price. A written plan that wins pays a tenth more than going without one. A full plan that misses by one point becomes a chase, not a loss. Anything a player thinks of becomes a new scene that the whole city can play.
 
@@ -13,6 +14,8 @@ Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.
 ## Status
 
 Operations, places that get harder after each win, offices, fights between players, the plan of the day, the new newspaper, "who did it?" and the officer who remembers are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. On one trial with the real model, written plans of the day were read fairly in 5 of 5 puzzles.
+
+The dare is built and tested without Telegram. It has not been sent in a real chat yet, and it needs two settings in BotFather (see Setup).
 
 The first version: the referee was tried with a real model on 30 sample plans. The Telegram part was played once by hand in a small test group; a won heist, the court and the city event have not been played there yet.
 
@@ -31,7 +34,8 @@ Then fill in `.env`:
 1. Create a bot with `@BotFather` and put its token in `BOT_TOKEN`. Leave privacy mode on.
 2. `OWNER_ID` is the numeric id of your own account. Send the bot `/start` once, or it cannot send you reports.
 3. For a news channel, make the bot an admin of the channel and put the channel's numeric id in `NEWS_CHANNEL_ID`.
-4. `LLM_1_*` is the main model and `LLM_2_*` is the backup. Without a model the game still works, with ready-made texts.
+4. For the dare, send `@BotFather` two commands: `/setinline` with a hint such as «از کجا میای؟», and `/setinlinefeedback` with 100%. Then start the bot again. Without the first one the game has no dare and shows no key for it. Without the second one a card that nobody taps is not counted and does not close after a day. Inline mode works in every chat of everybody who knows the bot; `/setinline` also turns it off.
+5. `LLM_1_*` is the main model and `LLM_2_*` is the backup. Without a model the game still works, with ready-made texts.
 
 ## Try the referee before launch
 
@@ -140,6 +144,19 @@ When somebody wins a theft and is not caught, their name stays a secret for six 
 
 Every player also has an officer, always the same one, who brings up the last meeting. After an escape the officer is angry and harder to outrun, until an arrest or some quiet days.
 
+## The dare
+
+Write the name of the bot and a space in any chat, or tap «🥊 کُری» in the private chat. A list opens that only you see: which way you claim (door, window, roof) and which way you really take. A tap sends the card from your own account.
+
+- The rival places the guard with one tap. In a group the others vote whether the claim is true, and the result comes a minute after the guard; in a chat of two it comes at once. It replaces the text of the same card.
+- It is about honor, not coins: 1 for getting through, 2 for catching somebody. Everybody has 10 on Saturday, and nobody can take more than 3 a day from the same person. The score of the two counts every round.
+- «تلافی» under a result opens the list again, for the same rival. «پرچم سفید» ends the quarrel.
+- A card is open for 24 hours. There are no dice and no model.
+
+The card shows the Telegram name of the two who play, because their friends have to know them. Voters are not named. The names stay out of the journal and the model, and are deleted two days after the card ended. People on a card are not players of the city until they start the bot.
+
+`/stats` shows how many of 100 finished cards got a revenge within a day. The target is 40; under 25 means that the card itself has to change.
+
 ## Commands
 
 The commands still work. Only `/settings` and the owner's commands have no button.
@@ -150,6 +167,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/help` | the short guide with separate sections; `/help operation` opens operation help |
 | Private | `/missions` | today's missions and unclaimed coin rewards |
 | Private | `/daily` | the plan of the day |
+| Private | `/dare` | what a dare is, and a button to send one; only with inline mode on |
 | Private | `/case` | the open cases where you can ask, accuse, or are a suspect |
 | Private | `/paper` | the last newspaper |
 | Private | `/plan text` | the same as just writing the text; use `#nickname` to attack someone, who then has 10 minutes to answer. Without a text: your operation or the jobs |
@@ -162,7 +180,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Group | `/heist` | start a group heist |
 | Group | `/here` | make this group your neighborhood |
 | Group (admin) | `/settings on`, `off` or minutes | turn events on or off, or set the time between them |
-| Owner | `/stats` | players, return rates and neighborhoods |
+| Owner | `/stats` | players, return rates, neighborhoods and the revenge rate of the dares |
 | Owner | `/report` | the last hour, told by the model |
 | Owner | `/scenes` | the newest scenes that players made |
 | Owner | `/drop number` | remove a scene from the city; started operations go on |

@@ -56,7 +56,7 @@ _LONG_NUMBER = re.compile(r"\d(?:[\W_]*\d){6,}")
 _PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 _PERSIAN_LETTERS = str.maketrans("يىك", "ییک")
 HALF_SPACE = "\u200c"
-_BLANKS = "\u115f\u1160\u2800"  # letters and symbols that show nothing
+BLANKS = "\u115f\u1160\u2800"  # letters and symbols that show nothing
 
 
 def fa(number) -> str:
@@ -77,7 +77,7 @@ def clean_text(text: str, limit: int = 300) -> str:
 
 def nickname_ok(nick: str) -> bool:
     nick = normalize(nick)
-    if not 2 <= len(nick) <= 20 or any(mark in nick for mark in "@#/" + _BLANKS):
+    if not 2 <= len(nick) <= 20 or any(mark in nick for mark in "@#/" + BLANKS):
         return False
     if sum(c.isalnum() for c in nick) < 2 or unicodedata.normalize("NFKC", nick) != nick:
         return False

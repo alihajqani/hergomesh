@@ -316,7 +316,62 @@ Added on 2026-12-24. All numbers here are **(call)**. Neither part needs a model
 
 Not built yet: the officer does not come up after fights and group heists.
 
-## 12. The referee
+## 12. The dare («کُری»)
+
+Added on 2026-12-24, approved by the owner. Built and tested without Telegram; not yet sent in a real chat. A dare is a duel between two people who know each other, in any chat, also where the bot is not a member. It needs no player, no dice and no model. The numbers of the honor were given by the owner; the other numbers are **(call)**.
+
+**Approaches**
+
+| | Approach | Good | Bad |
+|---|---|---|---|
+| **1 (picked)** | Everything in the inline list of the same chat | a revenge takes two taps and nobody leaves the chat | a list of nine rows |
+| 2 | Pick the way in the private chat of the bot, then send the card | simple steps; everybody starts the bot | each revenge leaves the group, and revenges are what we measure |
+
+**The round**
+
+1. The attacker writes the name of the bot in any chat, or taps «تلافی» on a card. An inline list appears that only they see: nine rows, one for each pair of a claimed and a real way (door, window, roof). A tap sends the card from their own account.
+2. The card shows the claim, never the real way. The buttons hold a random code and the place of the row in a secret order, because a client can read what is in a button.
+3. One tap of the rival puts the guard at one way. The first one who dares is the rival; a revenge is only for the person it is meant for.
+4. In a group, everybody else votes from the start: is the claim true or a bluff? The result comes one minute after the guard was placed. In a chat of two there is no vote, and the result comes at once.
+5. The result replaces the text of the same card, with the score of the two and the buttons for a revenge and the white flag.
+6. A card without an answer closes after 24 hours.
+
+**Honor («آبرو»)**
+
+- The attacker gets through: 1. The attacker is caught: 2 for the rival. With blind play both sides get the same, so who leads knows the other one better.
+- It moves from the loser to the winner. Everybody has 10 on Saturday, when the day of the game starts. It never goes below zero and cannot be bought.
+- At most 3 a day from the same person. The score of the two counts every round, also after that.
+
+**The limits**
+
+- Somebody who tapped nothing is never a target and is never named. A revenge names its rival only after somebody taps on it in the chat of the earlier card, because the bot learns the chat (`chat_instance`) only from a tap.
+- The white flag is under every card. Before the result it ends the round without points; after it, it ends the quarrel. Then the other one cannot send a revenge to this person, until this person starts again.
+- Only ready lines are on a card. A Telegram name is cleaned of links and marks and cut to 24 characters.
+- Telegram names and ids never go to the model or the journal, which gets a line without names. The names are deleted 48 hours after the end of a card.
+- An edit of a card tells nobody. So a caught attacker who has started the bot hears «نوبت توئه» in private, without a name: at most once a day, from 9 to 23 in Tehran, ten minutes after the result, and not when they already sent a new card or asked not to be disturbed.
+- Not in channels.
+
+**People, not players.** Who sends a card or taps on one is kept in `dare_people`, not in `players`. Otherwise every voter would count as a player, get a nickname and could become a suspect in a case.
+
+**When something breaks**
+
+| What | What is left | What the person sees |
+|---|---|---|
+| Two taps in a row | the first one counts, honor moves once | "your guard is already there", or the same result again |
+| The bot stops in the middle | the way, the claim, the guard and the votes are in the database, and so is what the card still has to show | the card goes on after the restart; an ended card gets two more minutes for taps that Telegram kept |
+| Telegram cannot be reached | the result is stored; the edit is tried again, with longer pauses, up to ten times | the old card until then |
+| A third person places a guard | nothing changes | "this one is not yours; you can vote" |
+| Inline feedback is off in BotFather | a card exists only after its first tap | nothing; but a card that nobody taps is not counted and does not close |
+
+**Limits of Telegram.** The documentation gives numbers for sending messages, none for edits of an inline message, and no time after which it cannot be edited. So votes change a card at most every ten seconds, and a refused edit is tried again later.
+
+**The measure.** Of 100 finished cards, how many got a revenge from the loser within 24 hours? Only cards whose 24 hours are over count. It is in `/stats`. The target is 40 or more; under 25 means that the card itself has to change.
+
+**The switch.** The owner turns on inline mode and inline feedback (100%) in BotFather. It then works in every chat of everybody who knows the bot; it cannot be limited to some groups. Without inline mode the game shows no key for it.
+
+Not built, on purpose: the throne of a chat, tags, oaths, the derby and channels. They come only when the measure is good enough.
+
+## 13. The referee
 
 The model never decides who wins and never sets a number of coins. It answers these questions, each with one JSON object:
 
@@ -342,17 +397,17 @@ The model never decides who wins and never sets a number of coins. It answers th
 
 **Load.** An operation written fully in text needs about 8 requests, where a plan needs 1 today. With the prices and sizes in the first design, that is about $0.004 to $0.009 per operation on the paid backup. At 14 seconds per request and 3 at a time, one provider serves about 770 requests an hour, or about 95 such operations. The daily limit of the backup is 1,500 requests, or about 185 operations. These are estimates. The requests here are larger than today's, so they must be measured.
 
-## 13. What the player sees
+## 14. What the player sees
 
 - The "jobs" key opens the job card if a job is open. Otherwise it offers the three quick jobs, three scenes of the city, and "my own plan".
 - The job card shows the obstacles (solved, known, or "something you have not seen yet" when hidden ones remain), what the player has, and the buttons Scout, Train, Buy, Go and Drop. It does not say how many are hidden.
 - `/me` also shows skills, tools, the weakness, the standing guard and "do not disturb".
 - Nothing changes in groups, except that stories of operations and contests, and the result of the plan of the day, can be shared like plans today.
 
-## 14. Technical shape
+## 15. Technical shape
 
 - The same stack: Python, aiogram, SQLite, one process. No new package.
-- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices, the plan of the day (`daily`), newspapers (`papers`, `paper_posts`, `no_paper`), officers of the police (`officers`). A case has no table: it is an event. The name `posts` is taken: that table says where stories were shown.
+- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices, the plan of the day (`daily`), newspapers (`papers`, `paper_posts`, `no_paper`), officers of the police (`officers`). A case has no table: it is an event. Dares have their own (`dare_people`, `dare_hands`, `dares`, `dare_votes`, `dare_pairs`). The name `posts` is taken: that table says where stories were shown.
 - A job stores its own copy of the scene.
 - Deadlines of chases, contests and robberies of an office are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
 - Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.
@@ -360,7 +415,7 @@ The model never decides who wins and never sets a number of coins. It answers th
 - The ready scenes live in one data file. Persian player texts stay in `texts.py`. The prompts for operations get their own module beside `referee.py`.
 - Telegram ids, usernames and phone numbers are never sent to a model.
 
-## 15. Order of building
+## 16. Order of building
 
 Each step leaves a game that can be played.
 
@@ -371,10 +426,11 @@ Each step leaves a game that can be played.
 5. **Offices.**
 6. **Every day:** the plan of the day and the newspaper.
 7. **"Who did it?"** in groups, and a police officer who remembers players.
+8. **The dare:** the card, the votes, the score of two people and the revenge. **Gate:** at least 40 revenges for 100 finished cards, with three groups of friends.
 
 Tests use a fake referee and no network, as today.
 
-## 16. How we know it works (the targets are guesses)
+## 17. How we know it works (the targets are guesses)
 
 | Measure | Target |
 |---|---|
@@ -382,8 +438,9 @@ Tests use a fake referee and no network, as today.
 | Won operations with at least 3 steps before "Go" | over half |
 | Attacks that get a live answer | 30% |
 | New scenes that the owner has to remove | under 10% |
+| Finished dares with a revenge within 24 hours | 40% |
 
-## 17. Risks
+## 18. Risks
 
 | Risk | Answer |
 |---|---|

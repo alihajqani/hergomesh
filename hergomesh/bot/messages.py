@@ -8,6 +8,8 @@ class Button:
     text: str
     data: str | None = None
     url: str | None = None
+    query: str | None = None  # choose a chat and open the inline list there with this text
+    query_here: str | None = None  # the same, in this chat
 
 
 @dataclass
@@ -26,6 +28,31 @@ class Edit:
     text: str
     buttons: tuple = ()
     note: str | None = None
+
+
+@dataclass
+class Card:
+    """The new text of a card that somebody sent with the inline list. The bot may not be in that chat."""
+    inline_id: str
+    text: str
+    buttons: tuple = ()
+    note: str = ""  # the same without names, for the journal
+
+
+@dataclass
+class Row:
+    """One row of the inline list, and the card that a tap on it sends."""
+    id: str
+    title: str
+    hint: str
+    text: str
+    buttons: tuple
+
+
+@dataclass
+class Offer:
+    rows: tuple = ()
+    note: str = ""  # why the list is empty
 
 
 @dataclass

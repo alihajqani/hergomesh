@@ -19,7 +19,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramConflictError,
                                 TelegramNetworkError, TelegramRetryAfter, TelegramServerError,
                                 TelegramUnauthorizedError)
-from aiogram.methods import (AnswerCallbackQuery, EditMessageText, GetChatMember, GetMe,
+from aiogram.methods import (AnswerCallbackQuery, AnswerInlineQuery, EditMessageText, GetChatMember, GetMe,
                              GetUpdates, SendDice, SendMessage, SetChatMenuButton, SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
 
@@ -53,6 +53,7 @@ class FakeTelegram(BaseSession):
         self.dice = []  # what the next Telegram dice show; then 4
         self.dice_failures = []  # raised by the next dice
         self.answer_failure = None
+        self.inline_failure = None
         self.member_status = "member"
         self.poll_failures = []  # raised by the next long polls
         self.start_failures = []  # raised by the requests that the bot makes when it starts
@@ -82,6 +83,8 @@ class FakeTelegram(BaseSession):
             raise self.failures.pop(0)
         if isinstance(method, AnswerCallbackQuery) and self.answer_failure:
             raise self.answer_failure
+        if isinstance(method, AnswerInlineQuery) and self.inline_failure:
+            raise self.inline_failure
         if isinstance(method, SendMessage):
             return Message(message_id=len(self.requests), date=SENT_AT,
                            chat=Chat(id=method.chat_id, type="private"))

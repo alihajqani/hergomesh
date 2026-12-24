@@ -17,13 +17,14 @@ from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetwork
 from aiogram.methods import GetUpdates
 from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
                            BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated,
-                           InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
+                           ChosenInlineResult, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery,
+                           InlineQueryResultArticle, InlineQueryResultsButton, InputTextMessageContent, KeyboardButton,
                            MenuButtonDefault, MenuButtonWebApp, Message, ReplyKeyboardMarkup,
                            WebAppInfo)
 
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
-from hergomesh.bot.messages import Edit, Popup, Roll, Send
+from hergomesh.bot.messages import Card, Edit, Popup, Roll, Send
 from hergomesh.link import Link
 from hergomesh.referee import Referee
 from hergomesh.store import Store
@@ -41,6 +42,7 @@ ANSWER_WITHIN = 5  # Telegram forgets a tap after some seconds
 FINISH_PLANS = 30  # seconds that running plans get when the bot stops
 FINISH_TICKS = 10
 GROUPS = {"group", "supergroup"}
+SAME = "message is not modified"  # how Telegram refuses an edit that changes nothing
 NO_ANSWER = (TelegramNetworkError, TelegramServerError, ClientDecodeError)
 
 
@@ -48,7 +50,8 @@ def markup(rows):
     if not rows:
         return None
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=b.text, callback_data=b.data, url=b.url) for b in row]
+        [InlineKeyboardButton(text=b.text, callback_data=b.data, url=b.url, switch_inline_query=b.query,
+                              switch_inline_query_current_chat=b.query_here) for b in row]
         for row in rows])
 
 
@@ -100,6 +103,8 @@ class Outbox:
             except NO_ANSWER as outage:
                 error, wait = outage, pause
             except AiogramError as refusal:
+                if isinstance(message, Card) and SAME in str(refusal):
+                    return True
                 error, pause = refusal, None
             if pause is None:
                 log.warning("a message was not delivered: %s", error)
@@ -122,6 +127,9 @@ class Outbox:
             below = keyboard(message.keys) if message.keys else markup(message.buttons)
             sent = await self.bot.send_message(message.chat_id, message.text, reply_markup=below)
             return sent.message_id
+        if isinstance(message, Card):
+            return await self.bot.edit_message_text(text=message.text, inline_message_id=message.inline_id,
+                                                    reply_markup=markup(message.buttons))
         await self.bot.edit_message_text(text=message.text, chat_id=message.chat_id,
                                          message_id=message.message_id,
                                          reply_markup=markup(message.buttons))
@@ -147,6 +155,32 @@ async def _group_message(app, bot, message):
     await app.group_message(message.chat.id, message.from_user.id, message.text, is_admin)
 
 
+async def _answer_tap(query, working):
+    """Answer a tap before Telegram forgets it, then finish what it started."""
+    work = asyncio.create_task(working)
+    done, _ = await asyncio.wait({work}, timeout=ANSWER_WITHIN)
+    popup = work.result() if done else Popup(texts.WORKING)
+    try:
+        await query.answer(popup.text or None, show_alert=popup.alert and bool(popup.text))
+    except AiogramError as error:  # for example: the tap is too old to answer
+        log.warning("a tap was not answered: %s", error)
+    popup = await work
+    if popup.after:
+        await popup.after
+
+
+async def _answer_list(query, offer):
+    """The list is only for this person and this moment: each one has its own secret order."""
+    results = [InlineQueryResultArticle(id=row.id, title=row.title, description=row.hint, reply_markup=markup(row.buttons),
+                                        input_message_content=InputTextMessageContent(message_text=row.text))
+               for row in offer.rows]
+    button = InlineQueryResultsButton(text=offer.note, start_parameter="dare") if offer.note else None
+    try:
+        await query.answer(results, cache_time=0, is_personal=True, button=button)
+    except AiogramError as error:  # for example: the person has already typed on
+        log.warning("a list was not shown: %s", error)
+
+
 def _inside(member):
     if member.status == "restricted":
         return member.is_member
@@ -161,7 +195,9 @@ def dispatcher(app) -> Dispatcher:
         await app.chat_moved(message.chat.id, message.migrate_to_chat_id)
 
     @router.message(F.chat.type == "private", F.text)
-    async def private(message: Message):
+    async def private(message: Message, bot: Bot):
+        if message.via_bot and message.via_bot.id == bot.id:
+            return  # a card that somebody sent here
         await app.private_message(message.from_user.id, message.text)
 
     @router.message(F.chat.type.in_(GROUPS), F.from_user, F.text.startswith("/"))
@@ -170,17 +206,22 @@ def dispatcher(app) -> Dispatcher:
 
     @router.callback_query(F.data, F.message)
     async def tap(query: CallbackQuery):
-        work = asyncio.create_task(app.callback(query.message.chat.id, query.from_user.id,
-                                                query.data, query.message.message_id))
-        done, _ = await asyncio.wait({work}, timeout=ANSWER_WITHIN)
-        popup = work.result() if done else Popup(texts.WORKING)
-        try:
-            await query.answer(popup.text or None, show_alert=popup.alert and bool(popup.text))
-        except AiogramError as error:  # for example: the tap is too old to answer
-            log.warning("a tap was not answered: %s", error)
-        popup = await work
-        if popup.after:
-            await popup.after
+        await _answer_tap(query, app.callback(query.message.chat.id, query.from_user.id,
+                                              query.data, query.message.message_id))
+
+    @router.callback_query(F.data, F.inline_message_id)
+    async def card_tap(query: CallbackQuery):
+        await _answer_tap(query, app.dare_tap(query.from_user.id, query.from_user.first_name, query.inline_message_id,
+                                              query.chat_instance, query.data))
+
+    @router.inline_query()
+    async def list_cards(query: InlineQuery):
+        await _answer_list(query, app.dare_offer(query.from_user.id, query.from_user.first_name, query.query,
+                                                 query.chat_type))
+
+    @router.chosen_inline_result(F.inline_message_id)
+    async def card_sent(result: ChosenInlineResult):
+        app.dare_sent(result.from_user.id, result.inline_message_id, result.result_id)
 
     @router.my_chat_member(F.chat.type.in_(GROUPS))
     async def membership(update: ChatMemberUpdated):
@@ -303,7 +344,9 @@ async def run(config, session=None, journal=None):
         stages = Stages(Outbox(bot))
         app = App(store, referee, stages, me.username, config.owner_id,
                   config.news_channel_id, journal=journal, link=link)
-        for menu, scope in ((texts.PRIVATE_MENU, BotCommandScopeAllPrivateChats()),
+        app.inline = bool(me.supports_inline_queries)
+        private = (*texts.PRIVATE_MENU, texts.DARE_MENU) if app.inline else texts.PRIVATE_MENU
+        for menu, scope in ((private, BotCommandScopeAllPrivateChats()),
                             (texts.GROUP_MENU, BotCommandScopeAllGroupChats())):
             await _answered(partial(bot.set_my_commands, _menu(menu), scope=scope))
         await app.recover()

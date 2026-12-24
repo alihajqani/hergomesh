@@ -2,7 +2,7 @@
 
 import statistics
 
-from hergomesh.game import daily
+from hergomesh.game import daily, dares
 
 DAY = 86400
 # Opening a job is free, so a look at one is not an operation. A job counts from its first step.
@@ -79,6 +79,7 @@ def report(store, now) -> dict:
         "neighborhoods": count("SELECT COUNT(*) FROM neighborhoods"
                                " WHERE chat_id IS NOT NULL AND active_at>?", now - 7 * DAY),
         "answered": _answered(store),
+        "dares": dares.numbers(store) | {"rate": dares.rate(store, now)},
         "daily": _daily(store, today),
         "invited": int(store.meta_get("invited") or 0),
         "removed": int(store.meta_get("removed") or 0),
