@@ -22,6 +22,13 @@ def pending(store, player_id) -> bool:
     return store.one("SELECT 1 FROM openings WHERE player_id=? AND way=''", player_id) is not None
 
 
+def fresh(store, player_id) -> bool:
+    """Who still has the story to see or to answer."""
+    return pending(store, player_id) or not store.one(
+        "SELECT 1 FROM openings WHERE player_id=? UNION ALL SELECT 1 FROM actions WHERE player_id=?"
+        " UNION ALL SELECT 1 FROM jobs WHERE player_id=? LIMIT 1", player_id, player_id, player_id)
+
+
 def begin(store, player_id) -> bool:
     """Whether to show the story: to who has never played, until it is answered."""
     store.run("INSERT OR IGNORE INTO openings(player_id) SELECT id FROM players WHERE id=?"

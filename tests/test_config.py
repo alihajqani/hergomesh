@@ -42,3 +42,10 @@ def test_the_paid_provider_has_a_daily_limit():
 def test_logs_go_to_a_folder_that_can_be_moved(tmp_path):
     assert load_config(tmp_path / "none", {}).log_dir == "logs"
     assert load_config(tmp_path / "none", {"LOG_DIR": "/var/log/city"}).log_dir == "/var/log/city"
+
+
+def test_the_web_app_is_off_until_it_has_an_address(tmp_path):
+    config = load_config(tmp_path / "none", {})
+    assert (config.web_url, config.web_host, config.web_port) == ("", "127.0.0.1", 8080)
+    config = load_config(tmp_path / "none", {"WEB_URL": "https://city.example/", "WEB_PORT": "9000"})
+    assert (config.web_url, config.web_port) == ("https://city.example/", 9000)

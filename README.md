@@ -70,6 +70,24 @@ Only one copy can run on a database: a second one stops at once and names the pr
 sqlite3 hergomesh.db ".backup backup.db"
 ```
 
+## The web app
+
+The same game as a page inside Telegram: a pixel city with a street, the news, the neighborhoods, the people and the job on one card. The page has no rules of its own. It runs inside the bot, sends what a player taps or writes to the same code as the private chat, and shows the answers. So a new scene, skill or neighborhood appears there by itself; faces and houses are drawn from names. Each player chooses one of five colours for the city. Dice on the page are rolled by the server.
+
+To look at it on this machine, without Telegram, a token or a model:
+
+```bash
+.venv/bin/python scripts/webapp_preview.py
+```
+
+This prints two addresses, one for a known player and one for a new player. The city lives only in memory. `--model` uses the models of `.env` and costs real requests.
+
+The fonts, Vazirmatn and Lalezar, are under the SIL Open Font License.
+
+Telegram opens a page only from a public `https://` address with a valid certificate. Point such an address (a reverse proxy or a tunnel) at `WEB_HOST:WEB_PORT`, put it in `WEB_URL` and start the bot again: a «شهر» button appears next to the text box of the private chat. Without `WEB_URL` there is no page and no button, and the game stays as it is. If the port is taken, the bot writes that to the log and goes on without the page.
+
+Telegram signs who opens the page, and the server checks that signature with `BOT_TOKEN` on every request; it is valid for two days. When a player closes the page while the referee is still thinking, the story comes to them in Telegram.
+
 ## Admin panel
 
 A read-only local dashboard shows active players, activity, operation outcomes, neighborhoods, model request counts and a recent action feed. It reads the same `DB_PATH` from `.env` as the bot and refreshes every 8 seconds. Run it in a second terminal while the bot is running:
@@ -146,4 +164,4 @@ If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
 
 ## Language
 
-Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.
+Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>شهر هرگومش</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app">
+<header><h1>هرگومش</h1><button class="stat" id="coins" data-go="me" aria-label="سکه"></button><button class="stat" id="energy" data-go="me" aria-label="انرژی"></button></header>
+<p id="line" role="status" hidden></p>
+<main id="view" tabindex="-1"><p class="empty">شهر داره بیدار می‌شه…</p></main>
+<form id="dock" hidden>
+<div id="moves"></div>
+<div class="ask"><textarea id="say" rows="1" maxlength="2000" enterkeyhint="send" aria-label="هرچی تو سرته بنویس"></textarea><button class="btn act" id="send">بگو</button></div>
+</form>
+<div id="toast" role="status"></div>
+<nav id="nav" aria-label="بخش‌های شهر"></nav>
+</div>
+<noscript>برای دیدن شهر، جاوااسکریپت رو روشن کن.</noscript>
+</body>
+</html>

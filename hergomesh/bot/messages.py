@@ -16,6 +16,7 @@ class Send:
     text: str
     buttons: tuple = ()  # rows of buttons
     keys: tuple = ()  # rows of keys under the text box; such a message cannot be edited
+    note: str | None = None  # what is new in it, for a page that shows the job card by itself
 
 
 @dataclass
@@ -24,6 +25,7 @@ class Edit:
     message_id: int
     text: str
     buttons: tuple = ()
+    note: str | None = None
 
 
 @dataclass

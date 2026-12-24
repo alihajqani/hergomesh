@@ -17,8 +17,9 @@ from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetwork
 from aiogram.methods import GetUpdates
 from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
                            BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated,
-                           InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message,
-                           ReplyKeyboardMarkup)
+                           InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
+                           MenuButtonDefault, MenuButtonWebApp, Message, ReplyKeyboardMarkup,
+                           WebAppInfo)
 
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
@@ -26,6 +27,8 @@ from hergomesh.bot.messages import Edit, Popup, Roll, Send
 from hergomesh.link import Link
 from hergomesh.referee import Referee
 from hergomesh.store import Store
+from hergomesh.web import server
+from hergomesh.web.stage import Stages
 
 log = logging.getLogger(__name__)
 
@@ -222,6 +225,26 @@ def _menu(commands):
     return [BotCommand(command=name, description=text) for name, text in commands]
 
 
+async def _open_page(bot, app, stages, config):
+    """Start the web app and put its button next to the text box. The bot works without it."""
+    url, store, page = config.web_url, app.store, None
+    if url and not url.startswith("https://"):
+        log.error("the web app is off: WEB_URL must start with https://, or Telegram does not open it")
+    elif url:
+        page = await server.start(app, stages, config.bot_token, config.web_host, config.web_port)
+    try:
+        if page:
+            await _answered(partial(bot.set_chat_menu_button, menu_button=MenuButtonWebApp(
+                text=texts.WEB_BUTTON, web_app=WebAppInfo(url=url))))
+            store.meta_set("web_button", 1)
+        elif store.meta_get("web_button") == "1":  # it leads to a page that is not there
+            await _answered(partial(bot.set_chat_menu_button, menu_button=MenuButtonDefault()))
+            store.meta_set("web_button", 0)
+    except AiogramError as error:
+        log.error("the button of the web app was not changed: %s", error)
+    return page
+
+
 async def _answered(request):
     """Make this request until Telegram answers. A dropped connection must not end the start of
     the bot; a refusal, such as a wrong token, does."""
@@ -267,7 +290,7 @@ def _watch(link):
 async def run(config, session=None, journal=None):
     bot = Bot(config.bot_token, session=session or Session())
     polling = logging.getLogger("aiogram.dispatcher")
-    link = None
+    link = page = None
     try:
         me = await _answered(bot.get_me)
         store = Store(config.db_path)
@@ -277,12 +300,14 @@ async def run(config, session=None, journal=None):
         polling.addFilter(link)
         referee = Referee(config.providers, concurrency=config.llm_concurrency,
                           usage=store.bump_usage, journal=journal)
-        app = App(store, referee, Outbox(bot), me.username, config.owner_id,
+        stages = Stages(Outbox(bot))
+        app = App(store, referee, stages, me.username, config.owner_id,
                   config.news_channel_id, journal=journal, link=link)
         for menu, scope in ((texts.PRIVATE_MENU, BotCommandScopeAllPrivateChats()),
                             (texts.GROUP_MENU, BotCommandScopeAllGroupChats())):
             await _answered(partial(bot.set_my_commands, _menu(menu), scope=scope))
         await app.recover()
+        page = await _open_page(bot, app, stages, config)
         clock = asyncio.create_task(tick_forever(app))
         try:
             # The session stays open for the last messages; it is closed below.
@@ -293,6 +318,8 @@ async def run(config, session=None, journal=None):
             with suppress(asyncio.CancelledError):
                 await clock
     finally:
+        if page:
+            await page.cleanup()
         if link:
             polling.removeFilter(link)
         await bot.session.close()

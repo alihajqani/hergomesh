@@ -259,3 +259,65 @@ def test_the_suit_opens_the_door_of_the_wedding():
     town = arrived()
     tap(town, "open:run")
     assert opening.TOOL in [tool["name"] for tool in body.tools(town.store, me(town)["id"])]
+
+
+# ---- what the second tester ran into (2026-12-24)
+
+def at_the_wedding():
+    town = arrived()
+    tap(town, "open:run")
+    tap(town, scene_button(town, town.sent[-1]))
+    return town
+
+
+DOORMAN, AUNT = "دربون تالار که کارت دعوت می‌خواد", "عمه‌خانومی که از همه می‌پرسه تو کی هستی"
+
+
+def test_a_scout_looks_first_at_what_is_not_solved_yet():
+    """The suit solved the doorman, and the only scout that worked brought a secret about him."""
+    town = at_the_wedding()
+    step = ops.scout(town.store, me(town)["id"], town.now, Dice())
+    assert (step.what, step.text) == ("secret", "عمه‌خانوم عاشق تعریف شنیدن از کیفشه")
+    found = ops.scout(town.store, me(town)["id"], town.now, Dice())  # nothing is open: the rest
+    assert found.text == "عموی داماد رو هیچ‌کس تا حالا ندیده"
+
+
+def test_a_hint_for_an_open_obstacle_comes_before_a_secret_for_a_solved_one():
+    town = at_the_wedding()
+    job = ops.current(town.store, me(town)["id"], town.now)
+    job.card["obstacles"][1]["solutions"].pop()  # the aunt has no secret, only a skill
+    assert ops._to_find(town.store, job)[0] == "hint"
+
+
+def test_the_card_asks_about_an_obstacle_of_this_job():
+    """The tester copied the example of the card, about somebody who is not in this scene."""
+    town = at_the_wedding()
+    card = town.sent[-1].text
+    assert "آبدارچی" not in card and f"«{AUNT}»" in card and f"«{DOORMAN}»" not in card
+    ops.scout(town.store, me(town)["id"], town.now, Dice())
+    tap(town, "card")
+    assert words.ALL_TICKED in town.sent[-1].text and f"«{AUNT}»" not in town.sent[-1].text
+
+
+def test_the_last_screen_before_the_dice_shows_this_job_and_what_is_there_for_it():
+    town = at_the_wedding()
+    tap(town, "go")
+    ask = town.sent[-1].text
+    assert "نردبون" not in ask and f"✅ {DOORMAN}\n     ↳ کت‌وشلوار گرون" in ask
+    assert f"▫️ {AUNT}\n     ↳ {words.NOTHING_YET}" in ask and words.CLEVER in ask
+    tap(town, "card")
+    ops.scout(town.store, me(town)["id"], town.now, Dice())
+    tap(town, "go")
+    assert words.NOTHING_YET not in town.sent[-1].text and words.CLEVER not in town.sent[-1].text
+
+
+def test_the_last_screen_does_not_name_a_hidden_obstacle():
+    town = arrived()
+    scene_id, name = next((row["id"], o["name"]) for row in town.store.all("SELECT id, card FROM scenes")
+                          for o in json.loads(row["card"])["obstacles"] if o["hidden"])
+    tap(town, f"scene:{scene_id}")
+    town.store.run("UPDATE skills SET level=3")
+    tap(town, "card")
+    assert words.ALL_TICKED not in town.sent[-1].text  # one obstacle is still unseen
+    tap(town, "go")
+    assert name not in town.sent[-1].text and words.HIDDEN_LEFT in town.sent[-1].text

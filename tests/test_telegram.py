@@ -20,7 +20,7 @@ from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramC
                                 TelegramNetworkError, TelegramRetryAfter, TelegramServerError,
                                 TelegramUnauthorizedError)
 from aiogram.methods import (AnswerCallbackQuery, EditMessageText, GetChatMember, GetMe,
-                             GetUpdates, SendDice, SendMessage, SetMyCommands)
+                             GetUpdates, SendDice, SendMessage, SetChatMenuButton, SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
 
 from fakes import Dice, FakeReferee
@@ -416,6 +416,42 @@ def starting(tmp_path, *failures):
 
     asyncio.run(scenario())
     return session
+
+
+def with_page(tmp_path, url, port=0):
+    """Run the bot with this address of the web app; its session."""
+    session = FakeTelegram([{"update_id": 1, "message": {
+        "message_id": 1, "date": SENT_AT, "chat": {"id": 7, "type": "private"},
+        "from": user(7), "text": "/start"}}])
+    config = Config("42:TEST", None, None, str(tmp_path / "city.db"), 3, [], web_url=url, web_port=port)
+
+    async def scenario():
+        bot = asyncio.create_task(telegram.run(config, session=session))
+        for _ in range(200):
+            if session.of(SendMessage) or bot.done():
+                break
+            await asyncio.sleep(0.01)
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
+
+    asyncio.run(scenario())
+    return session
+
+
+def test_the_page_gets_a_button_next_to_the_text_box_and_loses_it_when_it_is_off(tmp_path):
+    [button] = with_page(tmp_path, "https://city.example/").of(SetChatMenuButton)
+    assert button.menu_button.web_app.url == "https://city.example/"
+    [button] = with_page(tmp_path, "").of(SetChatMenuButton)
+    assert button.menu_button.type == "default"
+    assert with_page(tmp_path, "").of(SetChatMenuButton) == []
+
+
+@pytest.mark.parametrize("url", ["http://city.example/", "city.example"])
+def test_an_address_that_telegram_refuses_leaves_the_bot_working(tmp_path, url, caplog):
+    session = with_page(tmp_path, url)
+    assert session.of(SendMessage) and session.of(SetChatMenuButton) == []
+    assert any("WEB_URL" in record.message for record in caplog.records)
 
 
 def test_a_dropped_connection_at_the_start_does_not_stop_the_bot(tmp_path, monkeypatch, caplog):

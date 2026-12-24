@@ -165,6 +165,8 @@ REJECTED = ("داور این متن رو قبول نکرد، چون با قان�
 INTERRUPTED = "وسط کار گیر افتادی و نقشه نصفه موند. انرژیت برگشت."
 RESTARTED = "بات وسط کار خاموش شد و نقشه نصفه موند. انرژیت برگشت."
 NO_REFEREE = "(داور در دسترس نبود)"
+WEB_BROKE = "یه چیزی این وسط خراب شد. به مسئول شهر خبر دادیم؛ یه کم بعد دوباره بزن."
+WEB_BUTTON = "🏙 شهر"
 JAILED = "🚔 گرفتنت! ۳۰ دقیقه زندان."
 HOSPITAL = "🏥 کتک خوردی! ۳۰ دقیقه بیمارستان."
 
@@ -590,13 +592,27 @@ CHASE_REJECTED = "داور این متن رو قبول نکرد. پلیس هنو
 TOO_LATE = "⏰ دیر جنبیدی و مجبور شدی بی‌نقشه بدویی."
 WRITTEN_OFFER = f"✍️ اگه خودت بنویسی و ببری، {fa(WRITTEN_BONUS)}٪ سکه‌ی بیشتر می‌گیری."
 WRITTEN_PAID = f"✍️ پاداش نوشتن نقشه ({fa(WRITTEN_BONUS)}٪ بیشتر) هم توش حساب شده."
-ASK_GO = (f"🎬 لحظه‌ی اجراست ({fa(GO_COST)} انرژی).\n\n"
-          "تو یه پیام بنویس چطور از پس هر مانع برمیای و از چی استفاده می‌کنی. "
-          "چیزی که اسمش رو نیاری به حساب نمیاد، حتی اگه داشته باشیش.\n"
-          "مثلاً: «شب با نردبون از دیوار پشتی می‌رم بالا، سگ رو با استخون سرگرم می‌کنم و با دوچرخه در می‌رم».\n"
-          "یه فکر بکر هم بی‌وسیله نصف یه مانع رو حل می‌کنه.\n"
-          f"{WRITTEN_OFFER}\n\n"
-          f"حوصله‌ی نوشتن نداری؟ «{BUTTON_WENT}» رو بزن تا هرچی داری خودکار به کار بره.")
+NOTHING_YET = "هنوز هیچی"
+CLEVER = "برای اونی که هیچی نداری یه فکر بکر بنویس؛ نصفش رو حل می‌کنه."
+ALL_TICKED = f"برای هرچی می‌بینی یه راه داری. وقت «{BUTTON_GO}»ه."
+
+
+def ask_go(job, claims, have):
+    """The last screen before the dice: this job, with what the player has for each obstacle."""
+    lines = [f"🎬 لحظه‌ی اجراست ({fa(GO_COST)} انرژی). اینا جلوتن:", ""]
+    for index in job.seen:
+        way = called(have[claims[index]]) if index in claims else NOTHING_YET
+        lines.append(f"{'✅' if index in claims else '▫️'} {job.card['obstacles'][index]['name']}\n     ↳ {way}")
+    if len(job.seen) < len(job.card["obstacles"]):
+        lines.append(HIDDEN_LEFT)
+    return "\n".join([
+        *lines, "",
+        "تو یه پیام بنویس چطور از پس تک‌تکشون برمیای و از چی استفاده می‌کنی. "
+        "چیزی که اسمش رو نیاری به حساب نمیاد، حتی اگه داشته باشیش.",
+        *([CLEVER] if len(claims) < len(job.card["obstacles"]) else []),
+        WRITTEN_OFFER, "",
+        f"حوصله‌ی نوشتن نداری؟ «{BUTTON_WENT}» رو بزن تا هرچی داری خودکار به کار بره."])
+
 
 EARLY_PLAN = (f"📝 این یه نقشه‌ی کامله، نه یه قدم آماده‌سازی. نگهش داشتم.\n"
               f"اگه آماده‌ای، همینو اجرا کن ({fa(GO_COST)} انرژی). اگه نه، اول آماده‌تر شو؛ دکمه می‌مونه.\n"
@@ -665,9 +681,13 @@ def card(job, claims, have, names, coins, energy):
     secrets = [have[ref]["name"] for ref in job.found]
     if secrets:
         lines += ["", "🤫 چیزایی که فهمیدی:", *(f"• {secret}" for secret in secrets)]
-    lines += ["", f"⚡ انرژی {fa(energy)}، 💰 {fa(coins)} سکه",
-              f"قدم بعدی رو با دکمه‌ها بردار، یا خودت بنویس؛ مثلاً «با آبدارچی رفیق می‌شم» یا «می‌رم باشگاه». "
-              f"هر قدم {fa(STEP_COST)} انرژی. آماده که شدی: {BUTTON_GO}."]
+    left = next((scene["obstacles"][index]["name"] for index in job.seen if index not in claims), None)
+    lines += ["", f"⚡ انرژی {fa(energy)}، 💰 {fa(coins)} سکه"]
+    if left:
+        lines.append(f"قدم بعدی رو با دکمه‌ها بردار، یا خودت بنویس با این چی‌کار می‌کنی: «{left}». کسی رو بیار، چیزی جور کن یا "
+                     f"پرس‌وجو کن. هر قدم {fa(STEP_COST)} انرژی. آماده که شدی: {BUTTON_GO}.")
+    elif len(job.seen) == len(scene["obstacles"]):
+        lines.append(ALL_TICKED)
     return "\n".join(lines)
 
 

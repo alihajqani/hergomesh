@@ -58,7 +58,7 @@ class Screens:
 
     # ---- what is on offer
 
-    def _offered_scenes(self, player_id):
+    def _offered_scenes(self, player_id, luck=None):
         """One small, one middle and one big scene that this player can start."""
         rows = self.store.all(
             "SELECT id, tier, card FROM scenes WHERE hidden=0 AND id NOT IN"
@@ -69,7 +69,7 @@ class Screens:
         if promised:
             groups[0] = [promised]
         return [(scene_id, world.card(self.store, scene_id))
-                for scene_id in (self.names.choice(group) for group in groups if group)]
+                for scene_id in ((luck or self.names).choice(group) for group in groups if group)]
 
     def _scene_rows(self, offers):
         return [(Button(texts.scene_button(card), f"scene:{scene_id}"),) for scene_id, card in offers]
@@ -98,7 +98,7 @@ class Screens:
             *(row for row in rows if row[0].data != "card"),  # this is the card
             (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),
             (Button(texts.BUTTON_SHOP, "shop"), Button(texts.BUTTON_GO, "go")),
-            (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))))
+            (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))), note)
 
     def _chase_rows(self):
         return ((Button(texts.BUTTON_RUN, "run"),),)
@@ -295,7 +295,8 @@ class Screens:
         job = self._open_job(tap.player["id"])
         check_free(self.store.player(job.player_id), self.clock())
         self._asked[tap.chat_id] = "go"
-        return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.ASK_GO, (
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.ask_go(
+            job, operations.listed(self.store, job), operations.have(self.store, job)), (
             (Button(texts.BUTTON_WENT, "went"),), (Button(texts.BUTTON_CARD, "card"),))))
 
     async def _on_early(self, tap, job_id, number):

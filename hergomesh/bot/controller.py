@@ -84,12 +84,12 @@ class App(Screens, Arrival):
         """A private message. Without buttons of its own it brings the menu keys."""
         return await self.out(Send(tg_id, text, tuple(buttons), () if buttons else texts.KEYS))
 
-    async def _finish(self, chat_id, message_id, text, buttons=()):
+    async def _finish(self, chat_id, message_id, text, buttons=(), note=None):
         """Replace a waiting message, or send a new one if it never arrived."""
         if message_id is None:
-            await self._send(chat_id, text, buttons)
+            await self.out(Send(chat_id, text, tuple(buttons), note=note))
         else:
-            await self.out(Edit(chat_id, message_id, text, tuple(buttons)))
+            await self.out(Edit(chat_id, message_id, text, tuple(buttons), note))
 
     async def _dice(self, chat_id):
         """Two animated Telegram dice. Telegram decides their numbers, so nobody can say the bot
@@ -821,6 +821,9 @@ class App(Screens, Arrival):
         return texts.bailed(nickname)
 
     async def _on_join(self, tap, event_id, role):
+        event = self.store.event(event_id)
+        if not tap.neighborhood_id and event and event["neighborhood_id"] != tap.player["neighborhood_id"]:
+            return texts.CLOSED  # from the page, which can ask for any number
         status = heist.join(self.store, event_id, tap.player["id"], role, self.clock())
         if status == "closed":
             return texts.CLOSED
@@ -835,8 +838,9 @@ class App(Screens, Arrival):
         return texts.NOT_MEMBER if status == "not_member" else texts.CLOSED
 
     async def _on_vote(self, tap, event_id, choice):
-        return texts.VOTE[court.vote(self.store, event_id, tap.player["id"], choice,
-                                     self.clock(), tap.neighborhood_id)]
+        # The page has no group around it: there a player votes in the own neighborhood.
+        hood = tap.neighborhood_id or tap.player["neighborhood_id"]
+        return texts.VOTE[court.vote(self.store, event_id, tap.player["id"], choice, self.clock(), hood)]
 
     async def _on_city(self, tap, event_id):
         status = city.join_city(self.store, event_id, tap.player["id"], self.clock())

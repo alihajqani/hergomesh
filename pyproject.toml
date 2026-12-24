@@ -3,11 +3,12 @@ name = "hergomesh"
 version = "0.1.0"
 description = "A Persian chaos city inside Telegram"
 requires-python = ">=3.12"
-dependencies = ["aiogram>=3,<4"]
+dependencies = ["aiogram>=3,<4", "aiohttp>=3.9,<4"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-hergomesh = ["admin_static/*.html", "admin_static/*.css", "admin_static/*.js"]
+hergomesh = ["admin_static/*.html", "admin_static/*.css", "admin_static/*.js",
+             "web/static/*.html", "web/static/*.css", "web/static/*.js", "web/static/fonts/*"]

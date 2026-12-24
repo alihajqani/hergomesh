@@ -406,17 +406,19 @@ def overhear(store, player_id, now) -> Lead:
 
 
 def _to_find(store, job, obstacle=None):
-    """What a scout would find next: (what, its place in the job, the text)."""
+    """What a scout would find next: (what, its place in the job, the text). An obstacle that the
+    player can already solve comes last."""
     obstacles = job.card["obstacles"]
     places = [obstacle] if obstacle in job.seen else job.seen
     for index in [] if obstacle in job.seen else range(len(obstacles)):
         if index not in job.seen:
             return "obstacle", index, obstacles[index]["name"]
-    owned = have(store, job)
-    for finding in (*(_secret(job, index) for index in places),
-                    *(_hint(store, job, index, owned) for index in places)):
-        if finding:
-            return finding
+    owned, solved = have(store, job), listed(store, job)
+    for group in ([i for i in places if i not in solved], [i for i in places if i in solved]):
+        for finding in (*(_secret(job, index) for index in group),
+                        *(_hint(store, job, index, owned) for index in group)):
+            if finding:
+                return finding
     return _to_find(store, job) if obstacle in job.seen else None
 
 

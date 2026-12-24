@@ -1,0 +1,133 @@
+"""What the page shows besides the talk: the player, the open job, the people and the city.
+
+Only what this player may know: no Telegram ids, no secrets, and no obstacle that was not found.
+"""
+
+import random
+
+from hergomesh.game import body, missions, opening, operations, world
+from hergomesh.game.rules import ENERGY_MAX
+from hergomesh.store import CENTER_ID
+from hergomesh.web import looks
+from hergomesh.web.stage import plain_buttons
+
+DAY = 86400
+NEWS = 30
+PEOPLE = 60
+HOODS = 40
+FACES = 5  # people that a neighborhood shows
+
+
+def picture(app, player) -> dict:
+    store, now = app.store, app.clock()
+    player = store.player(player["id"])
+    job = operations.current(store, player["id"], now)
+    return {
+        "me": _me(store, player, now),
+        "missions": [dict(row) for row in missions.status(store, player["id"], now)],
+        "job": _job(store, job, now) if job else None,
+        "offers": [] if job else _offers(app, player, now),
+        "events": _events(app, player, now),
+        "news": _news(store, now),
+        "hoods": _hoods(store, player, now),
+        "people": _people(store, player, now),
+        "bot": app.bot_username,
+    }
+
+
+def _me(store, player, now):
+    return {
+        "name": player["nickname"], "coins": player["coins"],
+        "energy": store.energy(player["id"], now), "energy_max": ENERGY_MAX,
+        "hood": store.neighborhood(player["neighborhood_id"])["name"],
+        "jail": max(0, round(player["jail_until"] - now)),
+        "hospital": max(0, round(player["hospital_until"] - now)),
+        "skills": [{"name": row["name"], "level": row["level"]} for row in body.skills(store, player["id"])],
+        "skill_max": body.TOP_LEVEL,
+        "tools": [row["name"] for row in body.tools(store, player["id"])],
+        "theme": looks.theme(store, player["id"]),
+        "fresh": opening.fresh(store, player["id"]),
+    }
+
+
+def _scene(card):
+    return {"title": card["title"], "line": card["line"], "tier": card["tier"], "kind": card["kind"],
+            "reward": world.TIERS[card["tier"]][2]}
+
+
+def _job(store, job, now):
+    have, claims = operations.have(store, job), operations.listed(store, job)
+    obstacles = [{"name": job.card["obstacles"][index]["name"],
+                  "way": operations.called(have[claims[index]]) if index in claims else None}
+                 for index in job.seen]
+    return {**_scene(job.card), "who": job.card.get("who"), "state": job.state, "scene": job.scene_id,
+            "left": max(0, round(job.ends_at - now)) if job.state == "chase" else None,
+            "obstacles": obstacles, "more": len(job.seen) < len(job.card["obstacles"]),
+            "secrets": [have[ref]["name"] for ref in job.found]}
+
+
+def _offers(app, player, now):
+    """The same three scenes all day, until the player plays one."""
+    played = app.store.one("SELECT COUNT(*) FROM jobs WHERE player_id=?", player["id"])[0]
+    luck = random.Random(f"{player['id']}:{now // DAY}:{played}")
+    return [{"id": scene_id, **_scene(card)} for scene_id, card in app._offered_scenes(player["id"], luck)]
+
+
+def _events(app, player, now):
+    """The open courts, heists and races where this player can do something."""
+    store, shown = app.store, []
+    for event in store.all("SELECT * FROM events WHERE state!='done' AND ends_at>?"
+                           " AND (neighborhood_id=? OR neighborhood_id IS NULL) ORDER BY id DESC",
+                           now, player["neighborhood_id"]):
+        member = store.one("SELECT 1 FROM event_members WHERE event_id=? AND player_id=?",
+                           event["id"], player["id"])
+        voted = store.one("SELECT 1 FROM votes WHERE event_id=? AND voter_id=?", event["id"], player["id"])
+        if event["state"] == "choice" and not member:
+            continue
+        text, buttons = app._view(event["id"])
+        rows = [[button for button in row if not (voted and button["data"].startswith("vote:"))]
+                for row in plain_buttons(buttons)]
+        shown.append({"id": event["id"], "kind": event["kind"], "text": text, "voted": bool(voted),
+                      "left": round(event["ends_at"] - now), "buttons": [row for row in rows if row]})
+    return shown
+
+
+def _news(store, now):
+    rows = store.all(
+        "SELECT a.*, p.nickname, n.name AS hood FROM actions a JOIN players p ON p.id=a.player_id"
+        " JOIN neighborhoods n ON n.id=p.neighborhood_id"
+        " WHERE a.hidden=0 AND p.banned=0 ORDER BY a.id DESC LIMIT ?", NEWS)
+    return [{"id": row["id"], "who": None if row["kind"] == "heist" else row["nickname"],
+             "hood": row["hood"], "kind": row["kind"], "ok": bool(row["success"]), "coins": row["delta"],
+             "story": row["story"], "ago": max(0, round(now - row["created_at"]))} for row in rows]
+
+
+def _hoods(store, player, now):
+    result = []
+    for hood in store.all(
+            "SELECT n.id, n.name, COUNT(p.id) AS people, COALESCE(SUM(p.coins), 0) AS coins"
+            " FROM neighborhoods n LEFT JOIN players p ON p.neighborhood_id=n.id AND p.banned=0"
+            " GROUP BY n.id ORDER BY n.id=? DESC, people DESC, n.id LIMIT ?",
+            player["neighborhood_id"], HOODS):
+        faces = store.all("SELECT nickname FROM players WHERE neighborhood_id=? AND banned=0"
+                          " ORDER BY coins DESC, id LIMIT ?", hood["id"], FACES)
+        today = store.one("SELECT COUNT(*) FROM actions a JOIN players p ON p.id=a.player_id"
+                          " WHERE p.neighborhood_id=? AND a.hidden=0 AND a.created_at>?",
+                          hood["id"], now - DAY)[0]
+        result.append({"name": hood["name"], "people": hood["people"], "coins": hood["coins"],
+                       "today": today, "faces": [row["nickname"] for row in faces],
+                       "mine": hood["id"] == player["neighborhood_id"], "center": hood["id"] == CENTER_ID})
+    return result
+
+
+def _people(store, player, now):
+    def place(row):
+        for name, until in (("jail", "jail_until"), ("hospital", "hospital_until"), ("safe", "protected_until")):
+            if row[until] > now:
+                return name
+        return None
+    return [{"id": row["id"], "name": row["nickname"], "hood": row["hood"], "coins": row["coins"],
+             "place": place(row)} for row in store.all(
+        "SELECT p.*, n.name AS hood FROM players p JOIN neighborhoods n ON n.id=p.neighborhood_id"
+        " WHERE p.banned=0 AND p.id!=? ORDER BY p.neighborhood_id=? DESC, p.coins DESC, p.id LIMIT ?",
+        player["id"], player["neighborhood_id"], PEOPLE)]

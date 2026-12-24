@@ -115,7 +115,8 @@ def test_scouting_finds_a_hidden_obstacle_then_secrets_then_hints():
     assert "s0.0" in ops.have(store, job(store, me))
     assert ops.scout(store, me, NOW, Dice()).what == "secret"
     third = ops.scout(store, me, NOW, Dice())
-    assert third.what == "hint" and third.text == ("لباس نگهبان", "نگهبان دم در")
+    # the secrets solved the guard and the key, so the first open obstacle is the camera
+    assert third.what == "hint" and third.text == ("اسپری رنگ", "دوربین راهرو")
     assert store.player(me)["energy"] == 6
 
 
