@@ -271,7 +271,30 @@ The owner's example: a certain player *is* the bank manager in this area.
 
 All numbers here are **(call)**.
 
-## 10. The referee
+## 10. Every day: the plan of the day and the newspaper
+
+Added on 2026-12-24. The rest of the game differs for each player, so two people had nothing to compare. All numbers here are **(call)**.
+
+**The plan of the day** is one puzzle for the whole city: four obstacles, seven things, three tries.
+
+- Each thing is used once, and the puzzle has a trap: the first idea takes a thing that another obstacle needs.
+- No dice, no energy, no tools or skills of the player. It can be played in jail. Only this makes results comparable.
+- It pays 300, 200 or 120 coins, for the first, second or third try.
+- By buttons it needs no model. In the player's own words, the final-plan request of the referee reads it, and may accept a use that is not listed.
+- Marks: solved, close (the thing belongs to another obstacle, or there is an idea without a thing), or no. What was right stays right in the next try.
+- A text that is refused, solves nothing or gets no answer from the model costs no try. At most 3 such texts a day are read, except when the model gave no answer.
+- The answer is told after the third miss, and to everybody in the newspaper of the next day.
+- The result card has squares only, no answer and no nickname. The player sends it with Telegram's own share button, or once a day to their group.
+- A new player who comes by the link of a card plays the puzzle first; the opening story follows.
+
+**The newspaper** is put together by the code: the five best stories, what changed in the city, the attacks of the day, the puzzle, the answer of yesterday, and who is wanted. The model only tells the stories, with one request.
+
+- The edition is stored before it is sent, and `paper_posts` remembers who got it. So a restart serves the others, and nobody twice.
+- While Telegram cannot be reached, it waits.
+- Most players have no group, so it also goes to them in private, with a button to stop it. After three days without playing it stops by itself.
+- When one of its stories is hidden later, everything the model wrote from them goes.
+
+## 11. The referee
 
 The model never decides who wins and never sets a number of coins. It answers these questions, each with one JSON object:
 
@@ -297,17 +320,17 @@ The model never decides who wins and never sets a number of coins. It answers th
 
 **Load.** An operation written fully in text needs about 8 requests, where a plan needs 1 today. With the prices and sizes in the first design, that is about $0.004 to $0.009 per operation on the paid backup. At 14 seconds per request and 3 at a time, one provider serves about 770 requests an hour, or about 95 such operations. The daily limit of the backup is 1,500 requests, or about 185 operations. These are estimates. The requests here are larger than today's, so they must be measured.
 
-## 11. What the player sees
+## 12. What the player sees
 
 - The "jobs" key opens the job card if a job is open. Otherwise it offers the three quick jobs, three scenes of the city, and "my own plan".
 - The job card shows the obstacles (solved, known, or "something you have not seen yet" when hidden ones remain), what the player has, and the buttons Scout, Train, Buy, Go and Drop. It does not say how many are hidden.
 - `/me` also shows skills, tools, the weakness, the standing guard and "do not disturb".
-- Nothing changes in groups, except that stories of operations and contests can be shared like plans today.
+- Nothing changes in groups, except that stories of operations and contests, and the result of the plan of the day, can be shared like plans today.
 
-## 12. Technical shape
+## 13. Technical shape
 
 - The same stack: Python, aiogram, SQLite, one process. No new package.
-- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices. The name `posts` is taken: that table says where stories were shown.
+- New tables only, so the existing database file keeps working: scenes, things, what each player owns, skills, personas, known weaknesses, jobs, contests (`fights`, `guards`, `studied`), offices, the plan of the day (`daily`), newspapers (`papers`, `paper_posts`, `no_paper`). The name `posts` is taken: that table says where stories were shown.
 - A job stores its own copy of the scene.
 - Deadlines of chases, contests and robberies of an office are stored with an end time and closed by the existing `tick`, so a restart does not lose them.
 - Every change of numbers happens in one transaction after the model answers, and possession is checked again at that moment, as `plans.py` does today.
@@ -315,7 +338,7 @@ The model never decides who wins and never sets a number of coins. It answers th
 - The ready scenes live in one data file. Persian player texts stay in `texts.py`. The prompts for operations get their own module beside `referee.py`.
 - Telegram ids, usernames and phone numbers are never sent to a model.
 
-## 13. Order of building
+## 14. Order of building
 
 Each step leaves a game that can be played.
 
@@ -324,10 +347,12 @@ Each step leaves a game that can be played.
 3. **Growth:** repairs after a win, new tools and skills, the owner's commands.
 4. **Contests:** attack, live answer, standing guard, weaknesses, the chase between players.
 5. **Offices.**
+6. **Every day:** the plan of the day and the newspaper.
+7. **"Who did it?"** in groups, and a police officer who remembers players.
 
 Tests use a fake referee and no network, as today.
 
-## 14. How we know it works (the targets are guesses)
+## 15. How we know it works (the targets are guesses)
 
 | Measure | Target |
 |---|---|
@@ -336,7 +361,7 @@ Tests use a fake referee and no network, as today.
 | Attacks that get a live answer | 30% |
 | New scenes that the owner has to remove | under 10% |
 
-## 15. Risks
+## 16. Risks
 
 | Risk | Answer |
 |---|---|

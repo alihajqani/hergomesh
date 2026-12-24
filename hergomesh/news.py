@@ -1,11 +1,9 @@
-"""Stories: sharing them, reporting them, the night newspaper, titles and bans."""
+"""Stories: sharing them, reporting them, titles and bans."""
 
 from hergomesh.game.errors import Refused
-from hergomesh.referee import NEWSPAPER_TASK
 
 SHARE_LIMIT = 3  # stories per group per minute
 REPORT_LIMIT = 3
-DAY = 86400
 
 
 def record(store, player_id, kind, story, delta, now, layer=1) -> int:
@@ -100,16 +98,3 @@ def title(player):
     if player["thefts"] >= 10:
         return "thief"
     return None
-
-
-async def newspaper(store, referee, now):
-    """The five best stories of the last day, told by the narrator. None on a quiet day."""
-    rows = store.all(
-        "SELECT story FROM actions WHERE hidden=0 AND created_at>? ORDER BY delta DESC, id DESC"
-        " LIMIT 5", now - DAY)
-    if not rows:
-        return None
-    stories = [row["story"] for row in rows]
-    text = await referee.narrate(NEWSPAPER_TASK, {"stories": stories})
-    # Without the narrator the stories are listed, cut so that all five fit in one message.
-    return text or "\n".join(f"• {story[:300]}" for story in stories)

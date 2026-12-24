@@ -3,6 +3,7 @@
 A game of chaos inside Telegram, played in Persian. There is one shared city on one server, and every Telegram group is one of its neighborhoods. Players use nicknames to rob, betray and sue each other. An AI referee rates free-text plans and tells the stories.
 
 - **In a group, with buttons:** group heists with a secret betrayal, a court, city-wide events and a night newspaper.
+- **Every day, for the whole city:** one puzzle, the plan of the day. Everybody gets the same four obstacles and seven things, and three tries. There are no dice, so results can be compared, and the result card gives nothing away.
 - **In private chat, with free text or buttons:** a player takes on an operation, such as robbing the bank. They scout, train, get tools and then write the final plan. The chance to win comes from how many obstacles they can really solve; big jobs also need days in the gym. Buying by text first shows the price. A written plan that wins pays a tenth more than going without one. A full plan that misses by one point becomes a chase, not a loss. Anything a player thinks of becomes a new scene that the whole city can play.
 
 The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
@@ -11,7 +12,7 @@ Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.
 
 ## Status
 
-Operations, places that get harder after each win, offices, and fights between players are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. Still to come: a daily job for the whole city, and a "who did it?" game for groups.
+Operations, places that get harder after each win, offices, fights between players, the plan of the day and the new newspaper are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. Still to come: a "who did it?" game for groups, and a police officer who remembers players. The model has not yet been tried on written plans of the day.
 
 The first version: the referee was tried with a real model on 30 sample plans. The Telegram part was played once by hand in a small test group; a won heist, the court and the city event have not been played there yet.
 
@@ -55,6 +56,7 @@ python3 scripts/try_stories.py  # stories of two versions side by side, without 
 python3 scripts/try_names.py    # does the model keep the names that players give to people and tools?
 python3 scripts/try_moves.py    # does it find every move in one text, and what does a loss open?
 python3 scripts/try_opening.py  # the first minute: answers that a new player writes
+python3 scripts/try_daily.py    # written plans of the day: does a careful one beat a lazy one?
 python3 scripts/try_speed.py    # how long do five game requests take, with this key and model?
 ```
 
@@ -123,8 +125,14 @@ Add the bot to the group. If you make it an admin (with no rights), it can check
 
 Everything can be played with buttons:
 
-- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Keys stay under the text box for jobs, people, today's missions, your status, the richest players and a short help menu. A prisoner gets buttons to try an escape and, once in each stay, to hear something about the open job from a cellmate or to train. `/start` brings the keys; `/help` opens the short, sectioned guide; `/missions` shows three daily goals with coin rewards.
+- **In private chat**, any text is played: a goal opens an operation, then each text is a step of it. Keys stay under the text box for jobs, the plan of the day, people, today's missions, your status, the richest players and a short help menu. A prisoner gets buttons to try an escape and, once in each stay, to hear something about the open job from a cellmate or to train. `/start` brings the keys; `/help` opens the short, sectioned guide; `/missions` shows three daily goals with coin rewards.
 - **In a group**, buttons under the bot's messages start a heist, show the richest players and set the neighborhood. `/start` posts them again.
+
+## The plan of the day and the newspaper
+
+The puzzle changes at midnight UTC, 03:30 in Tehran. There are 21 of them in `hergomesh/game/cases.py`, and then they start again. The link on a result card, `t.me/<bot>?start=daily`, takes a new player straight to the puzzle; `/stats` counts them.
+
+The newspaper comes out at 21:00 in Tehran, if the city has anything to tell. It goes to the channel and the active groups, and in private to players of the last three days whose group did not get it. They can stop that with a button under the paper. After a restart in the middle, only those who are still waiting get it.
 
 ## Commands
 
@@ -135,6 +143,8 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/start` | your name, a quick start and the main keys |
 | Private | `/help` | the short guide with separate sections; `/help operation` opens operation help |
 | Private | `/missions` | today's missions and unclaimed coin rewards |
+| Private | `/daily` | the plan of the day |
+| Private | `/paper` | the last newspaper |
 | Private | `/plan text` | the same as just writing the text; use `#nickname` to attack someone, who then has 10 minutes to answer. Without a text: your operation or the jobs |
 | Private | `/people` | other players, to rob, attack, put a bounty on, bail out or break out of jail |
 | Private | `/me` | coins, energy, skills, tools, jail, your weakness, the offices of your neighborhood, and the guard that answers attacks for you |
@@ -151,7 +161,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Owner | `/drop number` | remove a scene from the city; started operations go on |
 | Owner | `/ban #number` | ban the author of that story, even after a nickname change |
 | Owner | `/ban name` | ban whoever has this nickname now |
-| Owner | `/hide number` | hide a story and remove it from groups and the channel (not from the night newspaper) |
+| Owner | `/hide number` | hide a story and remove it from groups and the channel (newspapers that were already sent stay, but `/paper` no longer shows it) |
 
 ## Tests
 
@@ -164,4 +174,4 @@ If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
 
 ## Language
 
-Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes and the ready stories of fights (`hergomesh/game/seeds.py`), the sample plans in `scripts/`, and the tests of Persian spelling.
+Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes and the ready stories of fights (`hergomesh/game/seeds.py`), the puzzles (`hergomesh/game/cases.py`), the sample plans in `scripts/`, and the tests of Persian spelling.

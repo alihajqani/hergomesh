@@ -257,7 +257,7 @@ def test_newspaper_goes_out_once_a_day():
     town.job(20)
     assert town.tick() == []  # before 17:30 UTC
     paper = town.tick(18 * 3600)
-    assert [m.chat_id for m in paper] == [-900] and paper[0].text.startswith(words.NEWSPAPER.format(""))
+    assert [m.chat_id for m in paper] == [-900] and paper[0].text.startswith("📰")
     assert town.tick(60) == []
 
 
@@ -461,7 +461,7 @@ def test_the_owner_sees_who_played_and_who_came_back():
     town.now += DAY
     town.dm(1, "/stats")
     assert town.sent[-1].text == words.stats({
-        "players": 2, "today": 0, "week": 2, "next_day": (50, 2), "next_week": None, "answered": None,
+        "players": 2, "today": 0, "week": 2, "next_day": (50, 2), "next_week": None, "answered": None, "daily": None, "invited": 0,
         "neighborhoods": 1, "removed": 0, "crew": 2, "layers": [], "reports": 0,
         "jobs": (0, 0), "again": None})
     town.dm(11, "/stats")

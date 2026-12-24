@@ -62,15 +62,6 @@ def test_titles():
     assert news.title(store.player(player)) == "traitor"
 
 
-def test_newspaper_takes_the_five_best_and_skips_hidden():
-    store, _, ids = world(7)
-    news.hide(store, ids[6])
-    paper = asyncio.run(news.newspaper(store, FakeReferee(story=None), NOW + 10))
-    assert paper.splitlines() == [f"• story {i}" for i in (5, 4, 3, 2, 1)]
-    assert asyncio.run(news.newspaper(store, FakeReferee(story="Headline"), NOW + 10)) == "Headline"
-    assert asyncio.run(news.newspaper(store, FakeReferee(), NOW + 90_000)) is None
-
-
 def test_ban_blocks_the_player_and_hides_the_stories():
     store, player, (story,) = world()
     heist = news.record(store, player, "heist", "a heist", 0, NOW)  # belongs to the whole crew
@@ -80,14 +71,6 @@ def test_ban_blocks_the_player_and_hides_the_stories():
     with pytest.raises(Refused) as error:
         asyncio.run(submit_plan(store, FakeReferee(), player, "a plan", lambda: NOW, Dice()))
     assert error.value.code == "banned"
-
-
-def test_newspaper_fits_in_one_telegram_message():
-    store, player, _ = world(0)
-    for i in range(5):
-        news.record(store, player, "heist", "b" * 1500, i, NOW)
-    paper = asyncio.run(news.newspaper(store, FakeReferee(story=None), NOW + 10))
-    assert len(paper) < 4000
 
 
 def test_the_author_of_a_story_is_known_but_a_heist_has_none():

@@ -1,7 +1,9 @@
 """Everything the players read, in Persian."""
 
 import math
+from urllib.parse import quote
 
+from hergomesh.game import daily
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
@@ -61,6 +63,12 @@ REFUSED = {
     "hidden": "این خبر پنهان شده.",
     "limit": "محله الان خیلی خبر گرفته. یه دقیقه دیگه.",
     "already": "قبلاً پخشش کردی.",
+    "daily_over": "نقشه‌ی امروزت تموم شده. فردا یکی تازه میاد.",
+    "daily_old": "این مال یه روز دیگه‌ست. نقشه‌ی امروز رو از «🧩 نقشه‌ی روز» بردار.",
+    "daily_used": "این یکی رو خرج کردی یا جایی براش نمونده.",
+    "daily_open": "هنوز برای همه‌ی مانع‌ها چیزی انتخاب نکردی.",
+    "daily_idle": "داور امروز به اندازه‌ی کافی متن ازت خونده. بقیه‌ش رو با دکمه‌ها بچین.",
+    "daily_first": "اول نقشه‌ی امروز رو تموم کن، بعد پز بده!",
     "job_open": "یه کار نیمه‌تموم داری. اول اون رو تموم کن یا ولش کن.",
     "no_job": "الان کاری دستت نیست. از «🎲 بریم خلاف» یکی بردار.",
     "in_chase": "پلیس دنبالته! اول فرار کن.",
@@ -96,8 +104,10 @@ KEY_ME = "🪪 وضعیتم"
 KEY_TOP = "🏆 پولدارها"
 KEY_MISSIONS = "🎯 کارهای امروز"
 KEY_HELP = "❔ راهنمای کوتاه"
-KEYS = ((KEY_JOBS, KEY_PEOPLE), (KEY_MISSIONS, KEY_ME), (KEY_TOP, KEY_HELP))
+KEY_DAILY = "🧩 نقشه‌ی روز"
+KEYS = ((KEY_JOBS, KEY_DAILY), (KEY_PEOPLE, KEY_MISSIONS), (KEY_ME, KEY_TOP, KEY_HELP))
 COMMAND_OF = {KEY_JOBS: "/plan", KEY_PEOPLE: "/people", KEY_ME: "/me", KEY_TOP: "/top",
+              KEY_DAILY: "/daily", "روزنامه": "/paper",
               KEY_MISSIONS: "/missions", KEY_HELP: "/help", "ماموریت": "/missions",
               "مأموریت": "/missions", "راهنما": "/help"}
 
@@ -111,12 +121,14 @@ HELP = """🎮 بازی خیلی ساده‌ست:
 HELP_SECTIONS = {
     "operation": "🎲 عملیات: از «بریم خلاف» یه کار انتخاب کن یا هدفت رو با متن آزاد بنویس. وقتی کارت کار باز شد، هر پیام قدم بعدیته؛ شناسایی، تمرین و خرید هم دکمه دارن. آخرش نقشه رو اجرا کن. آمادگی بیشتر شانس رو بالا می‌بره.",
     "people": "👥 آدم‌های شهر: بازیکن‌ها رو ببین، جایزه روی سرشون بذار یا دوست زندانی رو آزاد کن. با «⚔️ برو سراغش» دعوا، دزدی، کلک یا شوخی راه بنداز، یا بنویس «#اسم» و نقشه‌ت رو. طرف ده دقیقه وقت داره جواب بده. اگه یکی اومد سراغ خودت، با دکمه یا با نوشتن جوابش رو بده؛ نباشی، نگهبانت («🪪 وضعیتم») جواب می‌ده. تازه‌واردها موقتاً امنن.",
+    "daily": "🧩 نقشه‌ی روز: هر روز یه معمای تازه، برای کل شهر یکی. چهار تا مانع داری و هفت تا وسیله، و هر وسیله فقط یه بار به کار میاد. سه بار می‌تونی امتحان کنی، با دکمه یا با نوشتن. 🟩 یعنی درسته، 🟨 یعنی نزدیکه، 🟥 یعنی نه. انرژی نمی‌خواد و ساعت سه‌ونیم شب عوض می‌شه.\n📰 روزنامه هم هر شب ساعت ۹ درمیاد.",
     "group": "🏘 گروه و محله: بات رو به گروه اضافه کن و دکمه‌ی سرقت گروهی رو بزن. برای شروع سرقت حداقل سه نفر لازمه؛ مراقب خیانت باشین!",
     "rules": RULES,
 }
 
 HELP_BUTTONS = ((('🎲 عملیات', 'help:operation'), ('👥 بازیکن‌ها', 'help:people')),
-                (('🏘 گروه', 'help:group'), ('📜 قانون‌ها', 'help:rules')))
+                (('🏘 گروه', 'help:group'), ('📜 قانون‌ها', 'help:rules')),
+                (('🧩 نقشه‌ی روز', 'help:daily'),))
 
 
 def missions_board(rows):
@@ -127,7 +139,8 @@ def missions_board(rows):
         lines.append(f"\n{icon} {mission['title']} — {state} · {mission['reward']} سکه")
     return "\n".join(lines)
 
-PRIVATE_MENU = (("plan", "یه کار خلاف"), ("missions", "کارهای امروز"), ("help", "راهنمای کوتاه"),
+PRIVATE_MENU = (("plan", "یه کار خلاف"), ("daily", "نقشه‌ی روز"), ("paper", "روزنامه‌ی شب"),
+                ("missions", "کارهای امروز"), ("help", "راهنمای کوتاه"),
                 ("people", "آدم‌های شهر"), ("me", "وضعیتت"), ("top", "بهترین‌ها"),
                 ("nick", "عوض کردن اسم"), ("bounty", "جایزه گذاشتن روی سر یکی"),
                 ("bail", "درآوردن یکی از زندان"))
@@ -266,7 +279,6 @@ HEIST_OVER = "🏦 سرقت از {} تموم شد."
 TRIAL_BETRAYAL = ("⚖️ دادگاه خیانت! کی ما رو فروخت؟\n"
                   "فقط اعضای همون سرقت رأی می‌دن. ۵ دقیقه وقت دارید.")
 TRIAL_OVER = "⚖️ رأی‌گیری تموم شد."
-NEWSPAPER = "📰 روزنامه‌ی شب\n\n{}"
 
 BUTTON_PLAN = "✍️ نقشه دارم"
 BUTTON_OWN_PLAN = "✍️ نقشه‌ی خودم"
@@ -573,6 +585,8 @@ def stats(numbers):
         f"برگشت بعد از یک هفته: {share(numbers['next_week'])}",
         f"🏘 محله‌های فعال در ۷ روز: {fa(numbers['neighborhoods'])}",
         f"گروه‌هایی که بات رو برداشتن: {fa(numbers['removed'])}",
+        f"نقشه‌ی روز، حل‌کرده‌های امروز: {share(numbers['daily'])}",
+        f"تازه‌واردهایی که با کارت یه دوست اومدن: {fa(numbers['invited'])}",
         f"حمله‌هایی که جواب زنده گرفتن: {share(numbers['answered'])}",
         f"میانه‌ی اعضای هر سرقت: {fa(numbers['crew'])}",
         f"نقشه‌ها به تفکیک لایه‌ی داور: {layers or 'هنوز نقشه‌ای نیست'}",
@@ -1254,3 +1268,146 @@ def post_button(name, picked):
 
 def you_are_free(name):
     return f"🔓 {name} زد به دل بازداشتگاه و درت آورد! آزادی. یکی بهش بدهکاری."
+
+
+# ---- the plan of the day
+
+BUTTON_BOAST = "📤 بفرست برای رفیقات"
+BUTTON_UNDO = "↩️ از اول بچینم"
+BUTTON_CRACK = "✅ همین نقشه‌ست"
+DAILY_NO_MODEL = "داور الان جواب نمی‌ده. تلاشت نسوخت؛ با دکمه‌ها بچین یا چند دقیقه بعد دوباره بنویس."
+DAILY_REJECTED = "داور این متن رو قبول نکرد، چون با قانون‌های شهر جور نیست. تلاشت نسوخت."
+DAILY_NOTHING = ("تو این متن هیچ‌کدوم از مانع‌های نقشه‌ی روز حل نشد، پس حسابش نکردم. "
+                 "بگو جلوی هر مانع از کدوم وسیله استفاده می‌کنی. اگه منظورت یه کار دیگه بود، اول «🎲 بریم خلاف» رو بزن.")
+DAILY_LOST = "این بار نشد. جوابش این بود:"
+_THING = {"tool": "🔧", "helper": "🧑", "skill": "💪"}
+_SQUARE = {"g": "🟩", "y": "🟨", "r": "🟥"}
+
+
+def kit_button(thing):
+    return f"{_THING[thing['type']]} {thing['name']}"
+
+
+def _daily_head(case):
+    return f"🧩 نقشه‌ی روز، شماره‌ی {fa(case.number)}\n«{case.title}»\n{case.line}"
+
+
+def _daily_try(found):
+    """The last try, obstacle by obstacle."""
+    last, lines = found.tries[-1], []
+    for (name, _), mark, thing in zip(found.case.obstacles, last["marks"], last["picks"]):
+        used = found.case.kit[thing]["name"] if thing is not None else None
+        if mark == "g":
+            what = used
+        elif mark == "y":
+            what = f"{used} به درد می‌خوره، ولی یه جای دیگه" if used else "فکرت خوبه، ولی تنهایی کافی نیست"
+        else:
+            what = f"{used} این‌جا به کار نمیاد" if used else "براش چیزی نداشتی"
+        lines.append(f"{_SQUARE[mark]} {name}: {what}")
+    return "\n".join(lines)
+
+
+def daily_board(found):
+    case, tried = found.case, len(found.tries)
+    lines = [_daily_head(case), ""]
+    if tried:
+        lines += [f"تلاش قبلیت:\n{_daily_try(found)}", ""]
+    else:
+        lines += ["امروز کل شهر سر همین نقشه‌ست و وسیله‌ها برای همه یکیه. هر وسیله فقط یه بار به کار میاد.", ""]
+    for number, ((name, _), thing) in enumerate(zip(case.obstacles, found.draft), 1):
+        lines.append(f"{fa(number)}. {name} ← {case.kit[thing]['name'] if thing is not None else '؟'}")
+    lines += ["", f"تلاش {fa(tried + 1)} از {fa(len(daily.COINS))}. اگه این بار بگیره: {fa(daily.COINS[tried])} سکه"]
+    if None in found.draft:
+        name = case.obstacles[found.draft.index(None)][0]
+        free = "، ".join(thing["name"] for i, thing in enumerate(case.kit) if i not in found.draft)
+        lines += [f"🎒 {free}", "", f"👇 برای «{name}» کدوم؟ یا کل نقشه‌ت رو تو یه پیام بنویس؛ شاید داور یه راه تازه رو هم قبول کنه."]
+    return "\n".join(lines)
+
+
+def daily_end(found, crowd, streak, rank, answer):
+    """A puzzle that is over for this player."""
+    tried, solved = crowd
+    lines = [_daily_head(found.case), "", daily.grid(found), ""]
+    if found.solved:
+        lines.append(f"✅ با {fa(len(found.tries))} تلاش حلش کردی! +{fa(found.coins)} سکه")
+        lines.append(f"نفر {fa(rank)} شهر شدی." if rank > 1 else "اولین نفر شهر بودی!")
+        if streak > 1:
+            lines.append(f"🔥 {fa(streak)} روز پشت سر هم")
+    else:
+        lines += [f"❌ {DAILY_LOST}", *_answer(found.case, answer)]
+    lines += ["", f"تا الان {fa(solved)} نفر از {fa(tried)} نفر تونستن. نقشه‌ی بعدی ساعت سه‌ونیم شب میاد."]
+    return "\n".join(lines)
+
+
+def _answer(case, answer):
+    return [f"• {name}: {case.kit[thing]['name']}" for (name, _), thing in zip(case.obstacles, answer)]
+
+
+def daily_card(found, streak):
+    """What a player sends to friends: how it went, but nothing of the answer."""
+    lines = [f"🧩 نقشه‌ی روز هرگومش، شماره‌ی {fa(found.case.number)}", f"«{found.case.title}»", daily.grid(found),
+             f"با {fa(len(found.tries))} تلاش" if found.solved else "من که نتونستم!"]
+    if streak > 1:
+        lines.append(f"🔥 {fa(streak)} روز پشت سر هم")
+    return "\n".join((*lines, "تو می‌تونی؟"))
+
+
+def daily_boast(nickname, found):
+    how = f"با {fa(len(found.tries))} تلاش حلش کرد" if found.solved else "سه بار زد و نتونست"
+    return f"🧩 نقشه‌ی روز، شماره‌ی {fa(found.case.number)}: «{found.case.title}»\n{nickname} {how}.\n{daily.grid(found)}\nکی بهتر می‌زنه؟"
+
+
+def daily_link(bot):
+    return f"https://t.me/{bot}?start=daily"
+
+
+def share_url(bot, card):
+    return f"https://t.me/share/url?url={quote(daily_link(bot), safe='')}&text={quote(card, safe='')}"
+
+
+# ---- the night newspaper
+
+BUTTON_PAPER = "📰 روزنامه"
+BUTTON_DELIVERY = {True: "🔕 دیگه شب‌ها نفرست", False: "🔔 هر شب برام بفرست"}
+DELIVERY = {True: "از امشب هر شب ساعت ۹ میاد.", False: "باشه، دیگه خودم نمی‌فرستم. هر وقت خواستی «روزنامه» رو بنویس."}
+PAPER_NONE = "📰 هنوز روزنامه‌ای چاپ نشده. هر شب ساعت ۹ درمیاد، اگه شهر خبری داشته باشه."
+PAPER_CITY = "🏚 شهر یادشه"
+PAPER_WANTED = "🎯 تحت تعقیب"
+
+
+def _paper_change(change):
+    line = f"• {change['title']} ({change['hood']})"
+    if change["person"]:
+        return f"{line}: {change['old_person']} اخراج شد و {change['person']} جاش اومد."
+    if change["added"]:
+        return f"{line}: یه مانع تازه گذاشتن، {change['added']}."
+    return f"{line}: حواسشون جمع شده و راه قبلی دیگه جواب نمی‌ده." if change["closed"] else f"{line}: دوباره زدنش."
+
+
+def _paper_daily(today):
+    case = daily.case(today["day"])
+    if today["tried"]:
+        lines = [f"«{case.title}»: {fa(today['solved'])} نفر از {fa(today['tried'])} نفر تونستن."]
+        if today["hood"]:
+            lines.append(f"زرنگ‌ترین محله: {today['hood']}")
+    else:
+        lines = [f"«{case.title}» هنوز هیچ‌کس رو ندیده. اولین نفر باش!"]
+    lines.append("تا ساعت سه‌ونیم شب وقت داری.")
+    if today["before"]:
+        old = daily.case(today["day"] - 1)
+        answer = "، ".join(old.kit[thing]["name"] for thing in daily.solution(old))
+        lines.append(f"جواب دیروز، به ترتیب مانع‌ها: {answer}")
+    return "\n".join(lines)
+
+
+def paper(number, stories, data):
+    parts = [f"📰 روزنامه‌ی شب، شماره‌ی {fa(number)}", stories]
+    if data["changes"]:
+        parts.append("\n".join((PAPER_CITY, *map(_paper_change, data["changes"]))))
+    if data["attacks"]:
+        caught = f" {fa(data['caught'])} نفر هم وسط فرار گیر افتاد." if data["caught"] else ""
+        parts.append(f"⚔️ دعوای روز\nامروز {fa(data['attacks'])} بار یکی رفت سراغ یکی دیگه.{caught}")
+    parts.append(f"{KEY_DAILY}\n{_paper_daily(data['daily'])}")
+    if data["wanted"]:
+        parts.append("\n".join((PAPER_WANTED, *(f"• {name}: {fa(coins)} سکه" for name, coins in data["wanted"]))))
+    return "\n\n".join(part for part in parts if part)

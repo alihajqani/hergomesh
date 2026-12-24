@@ -107,7 +107,7 @@ For example, a money truck. It appears in every neighborhood at the same time. P
 
 ### Night newspaper
 
-Once a day, the narrator writes the 5 best stories of the day with a sharp, funny voice. One model request for the whole city.
+Once a day, the narrator writes the 5 best stories of the day with a sharp, funny voice. One model request for the whole city. What it contains now is in section 10 of [the living city](2026-12-20-living-city-design.md).
 
 ### Titles
 

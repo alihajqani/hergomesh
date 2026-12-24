@@ -84,7 +84,7 @@ const stars = n => `<span class="row mid" style="gap:3px" role="img" aria-label=
 const box = on => `<span class="box ${on ? 'on' : ''}">${on ? icon('tick', 1.5) : ''}</span>`;
 const kind = name => `<span class="pill mid">${KIND[name] || KIND.other}</span>`;
 const buttons = (rows, id) => rows.length ? `<div class="btns">${rows.flat().filter((b, i, all) => all.findIndex(o => o.data === b.data) === i).map(b =>
-  `<button class="btn ${/^(went|scene:|early:|all:|run$)/.test(b.data) ? 'act' : ''}" data-tap="${esc(b.data)}" ${id ? `data-id="${id}"` : ''}>${esc(b.text)}</button>`).join('')}</div>` : '';
+  `<button class="btn ${/^(went|crack:|scene:|early:|all:|run$)/.test(b.data) ? 'act' : ''}" data-tap="${esc(b.data)}" ${id ? `data-id="${id}"` : ''}>${esc(b.text)}</button>`).join('')}</div>` : '';
 
 const HERE = {jail: ['bad', 'زندان'], hospital: ['bad', 'بیمارستان'], safe: ['good', 'تازه‌وارد']};
 const stuck = () => ['jail', 'hospital'].map(k => now(S.me[k]) > 0 ? `<article class="card"><div class="row"><span class="pill bad">${HERE[k][1]}</span><b class="grow">${left(now(S.me[k]))} دیگه آزادی</b></div>${k === 'jail' ? '<div class="btns"><button class="btn act" data-tap="escape">فرار کن</button><button class="btn" data-say="/me">تو سلول چی‌کار کنم؟</button></div>' : ''}</article>` : '').join('');
@@ -128,6 +128,14 @@ const change = c => `<article class="card"><div class="row"><span class="pill mi
   <h3 style="margin-top:6px">${esc(c.title)}</h3><p class="mute">${esc(c.hood)}، ${fa(c.wins)} بار انجام شده</p>
   ${c.closed.map(w => `<p>${w.secret ? `«${esc(w.way)}» دیگه جواب نمی‌ده.` : `برای «${esc(w.obstacle)}» دیگه «${esc(w.way)}» به کار نمیاد.`}</p>`).join('')}
   ${c.person ? `<p>${esc(c.old_person)} اخراج شد. حالا ${esc(c.role)} شده ${esc(c.person)}.</p>` : ''}${c.added ? `<p>یه مانع تازه هم گذاشتن: ${esc(c.added)}.</p>` : ''}</article>`;
+const SQUARE = {g: ['var(--good)', 'درست'], y: ['var(--act)', 'نزدیک'], r: ['var(--bad)', 'غلط']};
+const squares = marks => `<div class="row try" role="img" aria-label="${[...marks].map(m => SQUARE[m][1]).join('، ')}">${[...marks].map(m => `<i style="background:${SQUARE[m][0]}"></i>`).join('')}</div>`;
+const daily = d => `<article class="card up"><div class="row"><span class="pill mid">نقشه‌ی روز، شماره‌ی ${fa(d.number)}</span><span class="grow"></span><span class="mute">${left(now(d.ends))} مونده</span></div>
+  <h2 style="margin-top:6px">${esc(d.title)}</h2><p>${esc(d.line)}</p>${d.grid.map(squares).join('')}
+  <p class="mute">${d.over ? d.solved ? `با ${fa(d.grid.length)} تلاش حلش کردی و ${coins(d.coins)} گرفتی.${d.streak > 1 ? ` ${fa(d.streak)} روز پشت سر هم!` : ''}` : 'این بار نشد. فردا یکی تازه میاد.'
+    : d.grid.length ? `${fa(d.left)} تلاش دیگه داری.` : 'کل شهر امروز سر همین یه نقشه‌ست. سه بار می‌تونی امتحان کنی.'}${d.tried ? ` ${fa(d.winners)} نفر از ${fa(d.tried)} نفر تونستن.` : ''}</p>
+  <div class="btns">${d.over ? `<button class="btn act" data-link="${esc(d.share)}">بفرست برای رفیقات</button><button class="btn" data-tap="daily">ببین چی شد</button>` : `<button class="btn act" data-tap="daily">${d.grid.length ? 'ادامه بده' : 'حلش کن'}، ${coins(d.pay)}</button>`}</div></article>`;
+const newspaper = p => p ? `<button class="card" data-tap="paper"><span class="row"><span class="pill mid">روزنامه‌ی شب، شماره‌ی ${fa(p.number)}</span><span class="grow"></span><span class="mute">${ago(p.ago)}</span></span><span class="story head">${esc(p.head)}</span><span class="mute">بزن تا همه‌ش رو بخونی</span></button>` : '';
 const EVENT = {trial: 'دادگاه محله', heist: 'سرقت گروهی', city: 'مسابقه‌ی شهر'};
 const event = e => `<article class="card"><div class="row"><span class="pill mid">${EVENT[e.kind] || 'خبر محله'}</span><span class="grow"></span><span class="mute">${left(now(e.left))} مونده</span></div><p class="story" style="margin-top:8px">${esc(e.text)}</p>${e.voted ? '<p class="good"><b>رأیت رو دادی.</b></p>' : ''}${buttons(e.buttons)}</article>`;
 
@@ -151,8 +159,10 @@ const V = {
   city: () => `<div class="street" role="group" aria-label="خیابون شهر">${street()}</div>${clash()}${alarm(S.alarm)}${stuck()}
     ${S.job ? `<button class="card up" data-go="play"><span class="row">${S.job.state === 'chase' ? '<span class="pill bad">پلیس دنبالته</span>' : '<span class="pill mid">کار نیمه‌تموم تو</span>'}</span><h2 style="margin-top:6px">${esc(S.job.title)}</h2><span class="mute">بزن تا ادامه بدی</span></button>`
       : '<button class="card up" data-go="play"><h2>امروز می‌خوای چی‌کار کنی؟</h2><span class="mute">هرچی به ذهنت می‌رسه بنویس. شهر خودش جواب می‌ده.</span></button>'}
+    ${daily(S.daily)}
     ${S.events.map(event).join('')}
     <div class="row" id="news"><h2 class="grow">تو شهر چه خبره؟</h2><span class="mute">از زبون ${TELLER}</span></div>
+    ${newspaper(S.paper)}
     ${S.changes.map(change).join('')}
     ${S.news.map(story).join('') || '<p class="empty">هنوز هیچ‌کس کاری نکرده. اولین خبر شهر می‌تونه مال تو باشه.</p>'}`,
 
@@ -184,7 +194,7 @@ function moves() {
     : log.childElementCount && !S.me.fresh ? [['jobs', 'چند تا پیشنهاد بده']] : [];
   $('moves').innerHTML = list.map(([data, name, pic, main]) => `<button type="button" class="btn ${main ? 'act' : ''}" data-tap="${data}">${pic ? icon(pic, 1.6) : ''}${name}</button>`).join('');
   const plan = log.querySelector('[data-tap=went]'), open = log.querySelector('[data-tap^="open:"]');
-  $('say').placeholder = asked ? 'اسم تازه‌ت' : S.fight && now(S.fight.left) > 0 ? 'چطور جلوش وایمیستی؟' : chase ? 'چطور در می‌ری؟' : plan ? 'چطور از پسشون برمیای؟' : open ? 'یا خودت بنویس چی‌کار می‌کنی' : j ? 'یا قدم بعدیت رو بنویس' : 'مثلاً: می‌خوام شهردار بشم';
+  $('say').placeholder = asked ? 'اسم تازه‌ت' : S.fight && now(S.fight.left) > 0 ? 'چطور جلوش وایمیستی؟' : S.asked === 'daily' ? 'کل نقشه‌ی روز رو این‌جا بنویس' : chase ? 'چطور در می‌ری؟' : plan ? 'چطور از پسشون برمیای؟' : open ? 'یا خودت بنویس چی‌کار می‌کنی' : j ? 'یا قدم بعدیت رو بنویس' : 'مثلاً: می‌خوام شهردار بشم';
 }
 
 function render() {
@@ -394,6 +404,7 @@ document.addEventListener('click', async e => {
   if (D.go) { asked = 0; show(D.go) }
   else if (D.place) PLACE[D.place]();
   else if (D.group !== undefined) tell('web_app_open_tg_link', {path_full: `/${S.bot}?startgroup=city`});
+  else if (D.link) tell('web_app_open_tg_link', {path_full: D.link});
   else if (D.theme) {
     const was = S.me.theme;
     S.me.theme = D.theme;

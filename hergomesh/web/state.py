@@ -6,8 +6,9 @@ Only what this player may know: no Telegram ids, no secrets, and no obstacle tha
 import json
 import random
 
+from hergomesh import paper
 from hergomesh.bot import texts
-from hergomesh.game import body, fights, missions, offices, opening, operations, places, watch, world
+from hergomesh.game import body, daily, fights, missions, offices, opening, operations, places, watch, world
 from hergomesh.game.rules import ENERGY_MAX
 from hergomesh.store import CENTER_ID
 from hergomesh.web import looks
@@ -28,6 +29,9 @@ def picture(app, player) -> dict:
     return {
         "me": _me(store, player, now),
         "missions": [dict(row) for row in missions.status(store, player["id"], now)],
+        "daily": _daily(app, player, now),
+        "paper": _paper(store, now),
+        "asked": app._asked.get(player["tg_id"]),
         "job": _job(store, job, now) if job else None,
         "offers": [] if job else _offers(app, player, now),
         "offices": [{"id": scene_id, "role": role, "holder": held and held["nickname"],
@@ -64,6 +68,25 @@ def _me(store, player, now):
         "theme": looks.theme(store, player["id"]),
         "fresh": opening.fresh(store, player["id"]),
     }
+
+
+def _daily(app, player, now):
+    """How far this player is with the plan of the day. The page plays it in the talk."""
+    day = daily.today(now)
+    found = daily.board(app.store, player["id"], day)
+    tried, solved = daily.crowd(app.store, day)
+    return {"number": found.case.number, "title": found.case.title, "line": found.case.line,
+            "grid": [one["marks"] for one in found.tries], "left": daily.TRIES - len(found.tries),
+            "pay": None if found.over else daily.COINS[len(found.tries)], "over": found.over, "solved": found.solved,
+            "coins": found.coins, "tried": tried, "winners": solved,
+            "streak": daily.streak(app.store, player["id"], day), "ends": round((day + 1) * DAY - now),
+            "share": app._share_url(player["id"], found).removeprefix("https://t.me") if found.over else None}
+
+
+def _paper(store, now):
+    row = paper.last(store)
+    return row and {"number": row["number"], "ago": max(0, round(now - row["made_at"])),
+                    "head": paper.stories(store, row)[:240]}
 
 
 def _alarm(store, player, now):

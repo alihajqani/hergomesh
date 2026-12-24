@@ -45,6 +45,8 @@ h2{font-weight:700;font-size:21px;line-height:1.5}h3{font-weight:700;font-size:1
 .av{flex:none;background:var(--sky2);padding:3px;box-shadow:0 0 0 2px var(--ink);align-self:start}
 hr{border:0;border-top:2px dashed var(--dot);margin:10px 0}
 .story{white-space:pre-line}
+.head{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin:6px 0}
+.try{gap:6px;margin-top:8px}.try i{width:30px;height:30px;box-shadow:0 0 0 2px var(--ink)}
 
 /* the street */
 .street{display:flex;overflow-x:auto;scroll-snap-type:x proximity;margin:-18px -16px 0;background:linear-gradient(var(--sky),var(--sky2));border-bottom:4px solid var(--ink);scrollbar-width:none}

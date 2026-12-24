@@ -11,12 +11,13 @@ import time
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, duty, fight, screens, texts
+from hergomesh.bot import arrival, duty, fight, screens, texts, today
 from hergomesh.bot.arrival import Arrival
 from hergomesh.bot.duty import Duty
 from hergomesh.bot.fight import Fights
 from hergomesh.bot.messages import Button, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
+from hergomesh.bot.today import Today
 from hergomesh.game import body, city, court, fights, freetext, heist, missions, offices, opening, operations, plans, world
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR
@@ -32,7 +33,6 @@ EDIT_EVERY = 10
 COOL_DOWN = 30  # seconds before a group command is answered again
 DICE_SECONDS = 4  # a Telegram die rolls for about this long
 FACES = range(1, SIDES + 1)
-NEWSPAPER_AFTER = 17.5 * 3600  # seconds after midnight UTC
 BIG_STORY = 500
 # Button data: the name of the action and the types of its values.
 BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city": (int,),
@@ -40,10 +40,11 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "heist": (), "top": (), "here": (), "escape": (),
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
-           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS}
+           "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS,
+           **today.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
-               *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS}
+               *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS, *today.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -52,7 +53,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights):
+class App(Screens, Arrival, Duty, Fights, Today):
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
                  link=None):
@@ -76,6 +77,7 @@ class App(Screens, Arrival, Duty, Fights):
         self._edited_at = {}
         self._dirty = set()  # events whose message is waiting for an edit
         self._rolling = set()  # heists whose dice are rolling in the group
+        self._printing = False  # the newspaper is on its way
         self._answered = {}  # group commands and when they were last answered
         world.seed(store)
 
@@ -321,6 +323,8 @@ class App(Screens, Arrival, Duty, Fights):
             self.store.run("UPDATE players SET dm=1 WHERE id=?", player["id"])
         text = texts.COMMAND_OF.get(text.strip(), text)
         asked = self._asked.pop(tg_id, None)
+        if asked == "daily" and not self._daily_waits(player["id"]):
+            asked = None
         if asked and not text.lstrip().startswith("/"):
             text = f"/{asked} {text}"
         parts = text.split(maxsplit=1)
@@ -358,6 +362,20 @@ class App(Screens, Arrival, Duty, Fights):
                 await self._attack_text(tg_id, player, arg)
             else:
                 await self._free_text(tg_id, player, arg, final=command == "/go")
+            return
+        if command == "/daily":
+            await (self._daily_text(tg_id, player, arg) if arg and not texts.is_lost(arg)
+                   else self._show_daily(tg_id, player["id"]))
+            return
+        if command == "/paper":
+            await self._show_paper(tg_id, player["id"])
+            return
+        if command == "/start" and arg == "daily":  # from the card of a friend
+            if opening.fresh(self.store, player["id"]):
+                await self._reply(tg_id, texts.arrival(player["nickname"]))
+            if is_new:
+                stats.invited(self.store)
+            await self._show_daily(tg_id, player["id"])
             return
         if command == "/start":
             if await self._show_opening(tg_id, player):
@@ -507,6 +525,7 @@ class App(Screens, Arrival, Duty, Fights):
         rows = missions.status(self.store, player_id, self.clock())
         buttons = [(Button(f"🎁 گرفتن {fa(row['reward'])} سکه", f"claim:{row['key']}"),)
                    for row in rows if row["progress"] and not row["claimed"]]
+        buttons.append((Button(texts.KEY_DAILY, "daily"), Button(texts.BUTTON_PAPER, "paper")))
         buttons.append((Button("🔄 تازه‌سازی", "missions"),))
         text = texts.missions_board(rows)
         await self._reply(tg_id, f"{note}\n\n{text}" if note else text, buttons)
@@ -734,7 +753,7 @@ class App(Screens, Arrival, Duty, Fights):
         if player["banned"]:
             return Popup(texts.REFUSED["banned"])
         stats.seen(self.store, player["id"], self.clock())
-        if self._asked.get(chat_id) == "go":
+        if self._asked.get(chat_id) in ("go", "daily"):
             del self._asked[chat_id]  # any other button means: not yet
         tap = Tap(player, chat_id, message_id, neighborhood_id)
         label = self._labels.get((chat_id, message_id), {}).get(data, data)
@@ -1114,17 +1133,3 @@ class App(Screens, Arrival, Duty, Fights):
             return
         self.store.meta_set("city_at", now)
         await asyncio.gather(*(self._post_event(event_id, h["chat_id"]) for h in hoods))
-
-    async def _night_paper(self, now):
-        day = time.strftime("%Y-%m-%d", time.gmtime(now))
-        if now % DAY < NEWSPAPER_AFTER or self.store.meta_get("paper_day") == day:
-            return
-        self.store.meta_set("paper_day", day)
-        story = await news.newspaper(self.store, self.referee, now)
-        if not story:
-            return
-        chats = [h["chat_id"] for h in self._active_groups(now)]
-        if self.news_channel_id:
-            chats.insert(0, self.news_channel_id)
-        for chat_id in chats:
-            await self._send(chat_id, texts.NEWSPAPER.format(story))

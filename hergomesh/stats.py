@@ -2,6 +2,8 @@
 
 import statistics
 
+from hergomesh.game import daily
+
 DAY = 86400
 # Opening a job is free, so a look at one is not an operation. A job counts from its first step.
 PLAYED = "(won=1 OR json_extract(data, '$.steps')>0)"
@@ -14,6 +16,11 @@ def seen(store, player_id, now):
 
 def removed(store):
     store.meta_set("removed", int(store.meta_get("removed") or 0) + 1)
+
+
+def invited(store):
+    """Somebody new came with the card of a friend."""
+    store.meta_set("invited", int(store.meta_get("invited") or 0) + 1)
 
 
 def _came_back(store, days, today):
@@ -45,6 +52,12 @@ def _answered(store):
     return (round(100 * live / count), count) if count else None
 
 
+def _daily(store, today):
+    """(percent, players) of those who tried the puzzle of today and solved it."""
+    tried, solved = daily.crowd(store, today)
+    return (round(100 * solved / tried), tried) if tried else None
+
+
 def report(store, now) -> dict:
     today = int(now // DAY)
 
@@ -66,6 +79,8 @@ def report(store, now) -> dict:
         "neighborhoods": count("SELECT COUNT(*) FROM neighborhoods"
                                " WHERE chat_id IS NOT NULL AND active_at>?", now - 7 * DAY),
         "answered": _answered(store),
+        "daily": _daily(store, today),
+        "invited": int(store.meta_get("invited") or 0),
         "removed": int(store.meta_get("removed") or 0),
         "crew": round(statistics.median(crews)) if crews else 0,
         "layers": [tuple(row) for row in store.all(

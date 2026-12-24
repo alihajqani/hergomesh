@@ -18,7 +18,7 @@ def keys(message):
 def test_private_chat_has_menu_keys_that_work_like_commands():
     town = Town()
     town.dm(20, "/start")
-    assert keys(town.sent[0]) == [words.KEY_JOBS, words.KEY_PEOPLE, words.KEY_MISSIONS,
+    assert keys(town.sent[0]) == [words.KEY_JOBS, words.KEY_DAILY, words.KEY_PEOPLE, words.KEY_MISSIONS,
                                   words.KEY_ME, words.KEY_TOP, words.KEY_HELP]
     town.dm(20, words.KEY_ME)
     assert town.player(20)["nickname"] in town.sent[-1].text
