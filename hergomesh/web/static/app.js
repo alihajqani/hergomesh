@@ -94,10 +94,10 @@ const scene = s => `<button class="card" data-tap="scene:${s.id}"><span class="r
 function job(j) {
   const solved = j.obstacles.filter(o => o.way).length;
   return `<article class="card up"><div class="row">${kind(j.kind)}${stars(j.tier)}<span class="grow"></span><b>${coins(j.reward)}</b></div>
-   <h2 style="margin:6px 0 2px">${esc(j.title)}</h2><p>${esc(j.line)}</p>
+   <h2 style="margin:6px 0 2px">${esc(j.title)}</h2><p>${esc(j.line)}</p><p class="mute">${esc(j.hood)}${j.wins ? `؛ تا حالا ${fa(j.wins)} بار انجام شده${j.closed ? ' و راه‌های قبلی رو بستن' : ''}.` : ''}</p>
    ${j.who ? `<hr><div class="row">${npc(j.who.name, 3)}<div><h3>${esc(j.who.name)}</h3><span class="mute">${esc(j.who.role)}</span></div></div>` : ''}
    ${j.state === 'chase' ? `<hr><h3 class="bad">پلیس دنبالته! ${left(now(j.left))} وقت داری.</h3><p>بنویس چطور در می‌ری، یا فقط بدو.</p>` : `<hr>
-   ${j.obstacles.map(o => `<div class="ob">${box(o.way)}<div><b>${esc(o.name)}</b><div class="${o.way ? 'good' : 'mute'}">${o.way ? esc(o.way) : 'هنوز راهی براش نداری'}</div></div></div>`).join('')}
+   ${j.obstacles.map(o => `<div class="ob">${box(o.way)}<div><b>${esc(o.name)}</b><div class="${o.way ? 'good' : 'mute'}">${o.way ? esc(o.way) : 'هنوز راهی براش نداری'}</div>${o.closed.length ? `<div class="mute">دیگه جواب نمی‌ده: ${o.closed.map(esc).join('، ')}</div>` : ''}</div></div>`).join('')}
    ${j.more ? `<div class="ob"><span class="box">؟</span><span class="mute">یه چیز دیگه هم هست که هنوز ندیدی. شناسایی کن.</span></div>` : ''}
    ${j.secrets.length ? `<hr><b>چیزایی که فهمیدی</b>${j.secrets.map(s => `<p class="mid">${esc(s)}</p>`).join('')}` : ''}
    <hr><div class="row"><b class="grow">${solved === j.obstacles.length && !j.more ? 'برای همه‌ش راه داری. وقت اجراست!' : `از ${fa(j.obstacles.length)} مانعی که دیدی، ${solved ? `${fa(solved)} تا حله` : 'هیچ‌کدوم حل نیست'}`}</b></div>
@@ -106,6 +106,10 @@ function job(j) {
 
 const story = f => `<article class="card"><div class="row">${f.who ? face(f.who, 3) : npc(f.hood, 3)}<div class="grow"><h3>${esc(f.who || 'بچه‌های محله')}</h3><span class="mute">${esc(f.hood)}، ${ago(f.ago)}</span></div><span class="pill ${f.ok ? 'good' : 'bad'}">${f.ok ? f.coins > 0 ? coins(f.coins) : 'شد' : 'نشد'}</span></div>
   <p class="story" style="margin-top:8px">${esc(f.story)}</p><div class="row"><span class="mute grow">${KIND[f.kind] || KIND.other}</span><button class="link" data-sure="report:${f.id}" aria-label="گزارش این خبر">${icon('flag', 1.4)}</button></div></article>`;
+const change = c => `<article class="card"><div class="row"><span class="pill mid">شهر یادشه</span><span class="grow"></span><span class="mute">${ago(c.ago)}</span></div>
+  <h3 style="margin-top:6px">${esc(c.title)}</h3><p class="mute">${esc(c.hood)}، ${fa(c.wins)} بار انجام شده</p>
+  ${c.closed.map(w => `<p>${w.secret ? `«${esc(w.way)}» دیگه جواب نمی‌ده.` : `برای «${esc(w.obstacle)}» دیگه «${esc(w.way)}» به کار نمیاد.`}</p>`).join('')}
+  ${c.person ? `<p>${esc(c.old_person)} اخراج شد. حالا ${esc(c.role)} شده ${esc(c.person)}.</p>` : ''}${c.added ? `<p>یه مانع تازه هم گذاشتن: ${esc(c.added)}.</p>` : ''}</article>`;
 const EVENT = {trial: 'دادگاه محله', heist: 'سرقت گروهی', city: 'مسابقه‌ی شهر'};
 const event = e => `<article class="card"><div class="row"><span class="pill mid">${EVENT[e.kind] || 'خبر محله'}</span><span class="grow"></span><span class="mute">${left(now(e.left))} مونده</span></div><p class="story" style="margin-top:8px">${esc(e.text)}</p>${e.voted ? '<p class="good"><b>رأیت رو دادی.</b></p>' : ''}${buttons(e.buttons)}</article>`;
 
@@ -131,6 +135,7 @@ const V = {
       : '<button class="card up" data-go="play"><h2>امروز می‌خوای چی‌کار کنی؟</h2><span class="mute">هرچی به ذهنت می‌رسه بنویس. شهر خودش جواب می‌ده.</span></button>'}
     ${S.events.map(event).join('')}
     <div class="row" id="news"><h2 class="grow">تو شهر چه خبره؟</h2><span class="mute">از زبون ${TELLER}</span></div>
+    ${S.changes.map(change).join('')}
     ${S.news.map(story).join('') || '<p class="empty">هنوز هیچ‌کس کاری نکرده. اولین خبر شهر می‌تونه مال تو باشه.</p>'}`,
 
   hoods: () => `<h2>یه شهر، ${S.hoods.length > 1 ? `${fa(S.hoods.length)} تا محله` : 'یه محله'}</h2><p class="mute" style="margin-top:0">هر گروه تلگرام یه محله‌ست.</p>

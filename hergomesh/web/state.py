@@ -5,7 +5,7 @@ Only what this player may know: no Telegram ids, no secrets, and no obstacle tha
 
 import random
 
-from hergomesh.game import body, missions, opening, operations, world
+from hergomesh.game import body, missions, opening, operations, places, world
 from hergomesh.game.rules import ENERGY_MAX
 from hergomesh.store import CENTER_ID
 from hergomesh.web import looks
@@ -15,6 +15,7 @@ DAY = 86400
 NEWS = 30
 PEOPLE = 60
 HOODS = 40
+CHANGES = 3  # places that changed last
 FACES = 5  # people that a neighborhood shows
 
 
@@ -29,6 +30,9 @@ def picture(app, player) -> dict:
         "offers": [] if job else _offers(app, player, now),
         "events": _events(app, player, now),
         "news": _news(store, now),
+        "changes": [{name: change[name] for name in ("title", "hood", "wins", "closed", "person", "old_person",
+                                                     "role", "added")} | {"ago": max(0, round(now - change["won_at"]))}
+                    for change in places.changes(store, CHANGES)],
         "hoods": _hoods(store, player, now),
         "people": _people(store, player, now),
         "bot": app.bot_username,
@@ -52,16 +56,20 @@ def _me(store, player, now):
 
 def _scene(card):
     return {"title": card["title"], "line": card["line"], "tier": card["tier"], "kind": card["kind"],
-            "reward": world.TIERS[card["tier"]][2]}
+            "reward": world.reward(card), "wins": card.get("wins", 0),
+            "closed": bool(card.get("past"))}
 
 
 def _job(store, job, now):
     have, claims = operations.have(store, job), operations.listed(store, job)
     obstacles = [{"name": job.card["obstacles"][index]["name"],
+                  "closed": [world.thing(store, thing_id)["name"]
+                             for thing_id in job.card["obstacles"][index].get("closed", ())],
                   "way": operations.called(have[claims[index]]) if index in claims else None}
                  for index in job.seen]
     return {**_scene(job.card), "who": job.card.get("who"), "state": job.state, "scene": job.scene_id,
             "left": max(0, round(job.ends_at - now)) if job.state == "chase" else None,
+            "hood": store.neighborhood(job.hood or store.player(job.player_id)["neighborhood_id"])["name"],
             "obstacles": obstacles, "more": len(job.seen) < len(job.card["obstacles"]),
             "secrets": [have[ref]["name"] for ref in job.found]}
 

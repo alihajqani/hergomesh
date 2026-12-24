@@ -8,7 +8,7 @@ import json
 import random
 from dataclasses import dataclass, field
 
-from hergomesh.game import body, world
+from hergomesh.game import body, places, world
 from hergomesh.game.city import chain_step
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.game.rules import (DISASTER, JAIL_CHANCE, JAIL_SECONDS, LEGEND, Odds, chain_bonus, needed,
@@ -42,6 +42,7 @@ class Job:
     helpers: list = field(default_factory=list)  # ids of things
     steps: int = 0  # what was done in it, the plan too; 0 means that the player only looked
     chase: dict | None = None
+    hood: int | None = None  # where it happens; None in a job from before the neighborhoods had places
     early: str | None = None  # a whole plan that came as a step, waiting for its button
     plans: int = 0  # how many such plans came, so that an old button is known
     offers: dict = field(default_factory=dict)  # thing id -> the player's name for it, a story, its obstacle
@@ -101,6 +102,7 @@ class Result:
     door: Lead | None = None  # what a lost plan gave away, for the next try
     before: str = ""  # the part of the story that was told above the dice
     broke: int | None = None  # the obstacle where the story turned
+    change: dict | None = None  # what the neighborhood did after a win
 
 
 # ---- jobs in the database
@@ -112,7 +114,7 @@ def _job(row) -> Job:
 
 def _data(job) -> str:
     return json.dumps({name: getattr(job, name) for name in
-                       ("card", "seen", "found", "hints", "helpers", "steps", "chase", "early", "plans",
+                       ("card", "seen", "found", "hints", "helpers", "steps", "chase", "hood", "early", "plans",
                         "offers", "todo", "lists", "story", "doors")},
                       ensure_ascii=False)
 
@@ -165,9 +167,10 @@ def may_start(store, player_id, scene_id, now):
 def start(store, player_id, scene_id, now) -> Job:
     """Open the card of a scene. Looking is free: only steps cost energy."""
     may_start(store, player_id, scene_id, now)
-    card = world.card(store, scene_id)
+    hood = store.player(player_id)["neighborhood_id"]
+    card = places.card(store, scene_id, hood, now)
     seen = [i for i, obstacle in enumerate(card["obstacles"]) if not obstacle["hidden"]]
-    job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen)
+    job = Job(0, player_id, scene_id, "open", now + JOB_SECONDS, card, seen, hood=hood)
     job.id = store.run("INSERT INTO jobs(player_id, scene_id, state, ends_at, data, created_at)"
                        " VALUES(?,?,?,?,?,?)", player_id, scene_id, job.state, job.ends_at,
                        _data(job), now).lastrowid
@@ -546,7 +549,7 @@ def _marks(store, job, claims, idea) -> tuple:
             loose.append((index, ref))
     for index, ref in loose:  # not in the scene, but the referee finds that it would work, once
         obstacle = job.card["obstacles"][index]
-        if ref in used:
+        if ref in used or ref in {f"t{thing_id}" for thing_id in obstacle.get("closed", ())}:
             continue
         if not world.trained(obstacle):
             settle(index, ref, UNLISTED_SKILL)
@@ -556,6 +559,22 @@ def _marks(store, job, claims, idea) -> tuple:
             and not world.trained(job.card["obstacles"][idea])):
         marks[idea] = Mark(names[idea], "idea")
     return marks, used
+
+
+def _ways(store, job, claims, marks) -> list:
+    """How the solved obstacles were solved, for the neighborhood to remember."""
+    ways, obstacles = [], job.card["obstacles"]
+    for index, ref in claims.items():
+        if index >= len(marks) or marks[index].state != "solved":
+            continue
+        if ref[0] == "s":  # a secret belongs to the obstacle where it was found
+            index, place = map(int, ref[1:].split("."))
+            solution = obstacles[index]["solutions"][place]
+        else:
+            thing = world.thing(store, int(ref[1:]))
+            solution = {"type": thing["type"], "id": thing["id"]}
+        ways.append(places.way(index, obstacles[index], solution))
+    return [used for used in ways if used]
 
 
 def best_idea(store, job, claims, ideas):
@@ -616,7 +635,7 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
             _save(store, job)
             _record(store, job, result, now)
             return result
-        result.reward = world.TIERS[job.card["tier"]][2]
+        result.reward = world.reward(job.card)
         if rolled == LEGEND and halves >= len(obstacles):
             result.reward *= 2
             result.doubled = True
@@ -624,11 +643,12 @@ def go(store, player_id, claims, idea, endings, layer, now, rng, dice=None, near
             result.bonus = result.reward * WRITTEN_BONUS // 100
             result.reward += result.bonus
         if not result.near and all(mark.state == "solved" for mark in marks):
-            _pay(store, job, result, now)
+            _pay(store, job, result, now, _ways(store, job, claims, marks))
         else:
             result.chase = True
             job.state, job.ends_at = "chase", now + CHASE_SECONDS
-            job.chase = {"reward": result.reward, "bonus": result.bonus, "ride": ride, "story": result.story}
+            job.chase = {"reward": result.reward, "bonus": result.bonus, "ride": ride, "story": result.story,
+                         "ways": _ways(store, job, claims, marks)}
             _save(store, job)
     return result
 
@@ -640,8 +660,8 @@ def _record(store, job, result, now):
         result.story, result.layer, now).lastrowid
 
 
-def _pay(store, job, result, now):
-    """The end of a won job."""
+def _pay(store, job, result, now, ways):
+    """The end of a won job. The neighborhood closes the `ways` that were used."""
     player = store.player(job.player_id)
     result.links = chain_step(store, player["neighborhood_id"], now)
     result.delta = result.reward + result.reward * chain_bonus(result.links) // 100
@@ -652,6 +672,7 @@ def _pay(store, job, result, now):
     job.state, job.ends_at = "done", now
     _save(store, job, won=True)
     _record(store, job, result, now)
+    result.change = places.harden(store, job.scene_id, job.hood or player["neighborhood_id"], ways, now)
 
 
 # ---- the chase
@@ -683,7 +704,7 @@ def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
         if result.caught:
             result.penalty = "jail"
             _jail(store, job.player_id, now)
-        _pay(store, job, result, now)
+        _pay(store, job, result, now, job.chase.get("ways", []))
     return result
 
 

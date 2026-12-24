@@ -11,7 +11,7 @@ import time
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import body, freetext, jail, opening, operations, world
+from hergomesh.game import body, freetext, jail, opening, operations, places, world
 from hergomesh.game.errors import Refused, check_free
 
 log = logging.getLogger(__name__)
@@ -68,7 +68,8 @@ class Screens:
         promised = opening.next_scene(self.store, player_id)
         if promised:
             groups[0] = [promised]
-        return [(scene_id, world.card(self.store, scene_id))
+        hood = self.store.player(player_id)["neighborhood_id"]
+        return [(scene_id, places.card(self.store, scene_id, hood, self.clock()))
                 for scene_id in ((luck or self.names).choice(group) for group in groups if group)]
 
     def _scene_rows(self, offers):
@@ -93,7 +94,8 @@ class Screens:
         player = self.store.player(job.player_id)
         text = texts.card(job, operations.listed(self.store, job), operations.have(self.store, job),
                           {t["id"]: t["name"] for t in self.store.all("SELECT id, name FROM things")},
-                          player["coins"], self.store.energy(player["id"], self.clock()))
+                          player["coins"], self.store.energy(player["id"], self.clock()),
+                          self.store.neighborhood(job.hood or player["neighborhood_id"])["name"])
         await self._finish(tg_id, message_id, f"{note}\n\n{text}" if note else text, (
             *(row for row in rows if row[0].data != "card"),  # this is the card
             (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),

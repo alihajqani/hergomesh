@@ -6,7 +6,7 @@ from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAIN
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
-from hergomesh.game.world import COSTS, TIERS
+from hergomesh.game.world import COSTS, reward, trained as only_training
 from hergomesh.game.rules import (BAIL_COST, CITY_POT, DISASTER as ONE, ENERGY_MAX, ESCAPE_PENALTY,
                                   CITY_PAY, LEGEND as TWENTY, ODDS, PLAN_COST, ROB_DIFFICULTY, TARGET_SHARE, fa, chain_bonus,
                                   needed, normalize, odds)
@@ -632,15 +632,24 @@ def scenes(offers):
     """Scenes of the city: pairs of an id and a card."""
     lines = ["🏙 کارهای درست‌وحسابی شهر (دیدنشون مجانیه؛ آمادگی می‌خوان و پولشون بیشتره):"]
     for _, card in offers:
-        lines.append(f"\n{scene_button(card)}: {card['line']}\n💰 {fa(TIERS[card['tier']][2])} سکه")
+        lines.append(f"\n{scene_button(card)}: {card['line']}\n💰 {fa(reward(card))} سکه")
     return "\n".join(lines)
 
 
-def card(job, claims, have, names, coins, energy):
-    """The job card. `claims` are the obstacles that the player can already solve."""
+def _place(hood, scene):
+    """Where a job is, and whether the people there have learned something."""
+    if not scene.get("wins"):
+        return f"📍 {hood}"
+    return f"📍 {hood}؛ تا حالا {fa(scene['wins'])} بار انجام شده" + (" و راه‌های قبلی رو بستن." if scene.get("past") else ".")
+
+
+def card(job, claims, have, names, coins, energy, hood=""):
+    """The job card. `claims` are the obstacles that the player can already solve, and `hood` is
+    the neighborhood where the job is."""
     scene = job.card
     lines = [f"{_STARS * scene['tier']} {scene['title']}", scene["line"],
-             f"💰 {fa(TIERS[scene['tier']][2])} سکه", "", "مانع‌ها:"]
+             *([_place(hood, scene)] if hood else []),
+             f"💰 {fa(reward(scene))} سکه", "", "مانع‌ها:"]
     if scene.get("who"):
         lines.insert(2, f"👤 {scene['who']['name']}، {scene['who']['role']}")
     hints = {}
@@ -653,7 +662,8 @@ def card(job, claims, have, names, coins, energy):
     brought = {}  # obstacle -> what the player got for it, although the scene does not list it
     for ref, thing in have.items():
         place = job.offers.get(ref[1:], {}).get("place") if ref[0] == "t" else None
-        if place in job.seen and place not in claims and ref not in claims.values() and thing["type"] != "skill":
+        if (place in job.seen and place not in claims and ref not in claims.values() and thing["type"] != "skill"
+                and int(ref[1:]) not in scene["obstacles"][place].get("closed", ())):
             brought.setdefault(place, {})[ref] = called(thing)
     for index in job.seen:
         obstacle = scene["obstacles"][index]
@@ -662,7 +672,9 @@ def card(job, claims, have, names, coins, energy):
             lines.append(f"✅ {name}\n     ↳ {called(have[claims[index]])}")
         else:
             lines.append(f"▫️ {name}")
-            if all(s["type"] == "skill" for s in obstacle["solutions"]):
+            if obstacle.get("closed"):
+                lines.append(f"     🔧 دیگه جواب نمی‌ده: {'، '.join(names[i] for i in obstacle['closed'])}")
+            if only_training(obstacle):
                 needs = " یا ".join(f"{names[s['id']]} سطح {fa(s['level'])}" for s in obstacle["solutions"])
                 lines.append(f"     💪 فقط با تمرین تو باشگاه: {needs}")
             elif index in brought:
@@ -892,7 +904,23 @@ def operation_result(result):
             lines.append(f"\n🚪 ولی یه چیز تازه دستت اومد. {_lead(result.door)}")
     if result.bonus:
         lines.append(WRITTEN_PAID)
-    return "\n".join(lines)
+    return "\n".join([*lines, *remembered(result.change)])
+
+
+def remembered(change):
+    """What a neighborhood did after somebody won there."""
+    if not change:
+        return []
+    lines = ["", f"🔧 {change['hood']} این رو یادش می‌مونه:"]
+    for closed in change["closed"]:
+        lines.append(f"• «{closed['way']}» دیگه جواب نمی‌ده." if closed["secret"] else
+                     f"• برای «{closed['obstacle']}» دیگه «{closed['way']}» به کار نمیاد.")
+    if change["person"]:
+        lines.append(f"• {change['old_person']} اخراج شد. حالا {change['role']} شده {change['person']}.")
+    if change["added"]:
+        lines.append(f"• یه مانع تازه هم گذاشتن: {change['added']}.")
+    harder = "کار نفر بعدی سخت‌تره، ولی پولش شده" if change["closed"] or change["added"] else "پولش برای نفر بعدی شده"
+    return [*lines, f"{harder} {fa(change['pay'])} سکه."]
 
 
 def _paid(result):
@@ -918,7 +946,7 @@ def flee_result(result):
         lines.append(WRITTEN_PAID)
     if result.caught:
         lines.append(JAILED)
-    return "\n".join(lines)
+    return "\n".join([*lines, *remembered(result.change)])
 
 
 def belongings(skills, tools):

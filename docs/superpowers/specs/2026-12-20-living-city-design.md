@@ -226,6 +226,17 @@ The quick "pick a pocket" button stays as it is.
 
 Without a model, the used secret is removed and the other solutions stay.
 
+**Each neighborhood has its own places (added on 2026-12-24, asked by the owner).** The bank of one neighborhood is not the bank of another. A neighborhood plays the scene of the city until somebody wins there; then it gets a card of its own (`places`), and all of the above happens to that card only. A job belongs to the neighborhood where it was started. What was built, without a model:
+
+- Every used secret is closed. Without one, a single used tool or helper is closed, also for the referee: a clever plan does not bring it back for that obstacle. A skill is not a hole.
+- A weakness from a ready list (`NEW_SECRETS`) takes the place of the closed way. The next player has to find it.
+- The added obstacles are ready ones too (`NEW_OBSTACLES`). One goes away for each week without a win.
+- Only somebody with an office, such as the bank manager, is replaced after a used weakness.
+- The scene of the first minute never changes, because its first obstacle must open for every new player. **(call)**
+- The result, the card and the page say what was closed, never the new weakness.
+
+Not built yet: repairs that the model writes, `/merge`, and going to the bank of another neighborhood.
+
 **A started job is safe.** It keeps the scene as it was when the job began, so nobody loses three days of work because someone else won first.
 
 **A shared secret is not enough.** Each player must find it in their own job before it counts.

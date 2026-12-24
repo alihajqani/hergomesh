@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from hergomesh.bot.controller import App
 from hergomesh.config import load_config
-from hergomesh.game import court
+from hergomesh.game import court, places
 from hergomesh.referee import Referee
 from hergomesh.store import Store
 from hergomesh.web import server
@@ -66,6 +66,11 @@ def furnish(app):
     store.run("INSERT INTO actions(player_id, kind, success, delta, story, layer, created_at)"
               " VALUES(?,'other',1,60,?,1,?)", ids[KNOWN], "یه بستنی فروخت که آب شده بود.", now - 90000)
     court.open_lawsuit(store, ids[13], wallet, now)
+    bank = store.one("SELECT id FROM scenes WHERE title='سرقت از بانک مرکزی محله'")["id"]
+    here = store.player(ids[KNOWN])["neighborhood_id"]
+    for obstacle, secret in ((0, "نگهبان ساعت دو عوض می‌شه و پنج دقیقه کسی دم در نیست"),
+                             (1, "آقای وسواسی از سوسک وحشت داره")):
+        places.harden(store, bank, here, [{"obstacle": obstacle, "text": secret}], now - 3000)
 
 
 async def main(options):

@@ -19,6 +19,7 @@ SKILL_NEED = 4  # the highest level a scene may ask for
 # A body starts at level 2 at most, so this takes days in the gym or a coach.
 BIG_SKILL = {4: 3, 5: 4}
 REPORT_LIMIT = 3
+WIN_PAYS, WIN_PAYS_MOST = 10, 50  # percent more for each win in the same neighborhood, and the most
 # No real weapons, drugs or explosives in the shop, whatever the model thinks of them.
 _FORBIDDEN = ("تفنگ", "اسلحه", "هفتتیر", "مسلسل", "تیربار", "بمب", "نارنجک", "دینامیت", "باروت",
               "چاقو", "قمه", "خنجر", "موادمخدر", "تریاک", "هروئین", "کوکائین", "سیانور")
@@ -190,6 +191,11 @@ def card(store, scene_id) -> dict:
     return json.loads(scene(store, scene_id)["card"])
 
 
+def reward(card) -> int:
+    """Coins for this card: more where others have won before."""
+    return TIERS[card["tier"]][2] * (100 + min(WIN_PAYS_MOST, WIN_PAYS * card.get("wins", 0))) // 100
+
+
 def _words(text) -> set:
     return {w for w in (key(part) for part in clean_text(text, 500).replace("\u200c", " ").split())
             if len(w) > 2}
@@ -256,6 +262,12 @@ def _seed_solution(store, text) -> dict:
     return solution | {"level": int(level)} if type_ == "skill" else solution
 
 
+def ready_obstacle(store, name, solutions) -> dict:
+    """An obstacle of `seeds` as a card holds it."""
+    return {"name": name.lstrip("?!"), "hidden": "?" in name[:2], "getaway": "!" in name[:2],
+            "solutions": [_seed_solution(store, s) for s in solutions]}
+
+
 def seed(store):
     """Put the ready things and scenes into the city. A ready thing or scene that changed in
     `seeds` is brought up to date, also a thing that a player named first, so that the ready
@@ -267,10 +279,7 @@ def seed(store):
             store.run("UPDATE things SET cost=?, strong=?, vehicle=? WHERE id=?",
                       cost, strong, vehicle, thing_id)
         for ready in seeds.SCENES:
-            obstacles = [{"name": name.lstrip("?!"), "hidden": "?" in name[:2],
-                          "getaway": "!" in name[:2],
-                          "solutions": [_seed_solution(store, s) for s in solutions]}
-                         for name, solutions in ready["obstacles"]]
+            obstacles = [ready_obstacle(store, *raw) for raw in ready["obstacles"]]
             card = ready | {"obstacles": obstacles}
             row = store.one("SELECT id, card FROM scenes WHERE player_id IS NULL AND key=?", key(ready["title"]))
             if not row:
