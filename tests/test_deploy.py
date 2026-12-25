@@ -91,3 +91,13 @@ def test_the_script_ends_with_that_sentence_and_no_traceback(monkeypatch):
     with pytest.raises(SystemExit, match="GitHub") as ended:
         deploy.main()
     assert ended.value.__suppress_context__ or ended.value.__context__ is None
+
+
+@pytest.mark.parametrize("written, version", (("abc123", "abc123"), ("abc123\n", "abc123"), (None, "unknown")))
+def test_the_version_on_the_server_is_a_word_of_its_own(tmp_path, monkeypatch, written, version):
+    """The server writes VERSION without a new line, and the state of the bot stuck to it."""
+    if written is not None:
+        (tmp_path / "VERSION").write_text(written)
+    look = deploy.LOOK.replace(deploy.THERE, str(tmp_path)).replace("systemctl is-active hergomesh", "echo active")
+    said = subprocess.run(["sh", "-c", look], capture_output=True, text=True).stdout.split()
+    assert said[:2] == [version, "active"]

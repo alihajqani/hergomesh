@@ -28,7 +28,7 @@ CODE = ("hergomesh", "scripts", "tests", "deploy", "docs", "pyproject.toml", "RE
 THERE = "/opt/hergomesh"
 FOLDER = f"{THERE}/.update"  # only root may write there
 PATIENCE = 420  # more than the server needs, also with a way back
-LOOK = (f"cat {THERE}/VERSION 2>/dev/null || echo unknown; systemctl is-active hergomesh;"
+LOOK = (f"echo $(cat {THERE}/VERSION 2>/dev/null || echo unknown); systemctl is-active hergomesh;"
         f" cmp -s {FOLDER}/hergomesh.service /etc/systemd/system/hergomesh.service || echo other-unit")
 
 
