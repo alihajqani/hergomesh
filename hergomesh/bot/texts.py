@@ -9,6 +9,7 @@ from hergomesh.game.dares import CAUGHT, DAILY as HONOR_DAILY, PASSED, START as 
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
+from hergomesh.game.leave import WAIT as LEAVE_WAIT
 from hergomesh.game.fights import ANSWER_SECONDS, COST as FIGHT_COST, MOST_COINS, PURSUIT_COST, STEP, STUDY_COST, WEAK, WRITTEN
 from hergomesh.game.officer import ESCAPES
 from hergomesh.game.offices import GUARD_SECONDS, PAY as OFFICE_PAY, PRICE as OFFICE_PRICE
@@ -28,6 +29,8 @@ HEIST_TARGETS = ("خزانه‌ی بانک شهر", "طلافروشی راسته
 
 REFUSED = {
     "banned": "دسترسیت به شهر بسته شده.",
+    "leave_tied": ("الان وسط یه ماجرایی هستی که به بقیه هم ربط داره: سرقت گروهی، دعوا، دادگاه یا پرونده. "
+                   "حداکثر چند ساعت دیگه تموم می‌شه؛ بعدش دوباره بزن."),
     "jail": ("🚔 تو زندانی! صبر کن، یا به یکی بگو از «👥 آدم‌های شهر» درت بیاره. "
              "فرار و هم‌سلولی هم تو «🪪 وضعیتم» هست."),
     "cell_used": "این بار از هم‌سلولی و ورزش استفاده‌ت رو کردی. بقیه‌ش صبره.",
@@ -147,7 +150,8 @@ HELP_SECTIONS = {
 
 HELP_BUTTONS = ((('🎲 عملیات', 'help:operation'), ('👥 بازیکن‌ها', 'help:people')),
                 (('🏘 گروه', 'help:group'), ('📜 قانون‌ها', 'help:rules')),
-                (('🧩 نقشه‌ی روز', 'help:daily'), ('🕵️ کار کی بود؟', 'help:case')))
+                (('🧩 نقشه‌ی روز', 'help:daily'), ('🕵️ کار کی بود؟', 'help:case')),
+                 (('🔐 حریم خصوصی و حذف حساب', 'privacy'),))
 
 
 def missions_board(rows):
@@ -163,7 +167,7 @@ PRIVATE_MENU = (("plan", "یه کار خلاف"), ("daily", "نقشه‌ی رو�
                 ("missions", "کارهای امروز"), ("help", "راهنمای کوتاه"),
                 ("people", "آدم‌های شهر"), ("me", "وضعیتت"), ("top", "بهترین‌ها"),
                 ("nick", "عوض کردن اسم"), ("bounty", "جایزه گذاشتن روی سر یکی"),
-                ("bail", "درآوردن یکی از زندان"))
+                ("bail", "درآوردن یکی از زندان"), ("privacy", "حریم خصوصی و حذف حساب"))
 DARE_MENU = ("dare", "کُری با رفیق‌ها")  # joins the private menu when inline mode is on
 GROUP_MENU = (("heist", "سرقت گروهی"), ("top", "بهترین‌ها"), ("plan", "نقشه کشیدن (تو پیوی)"),
               ("here", "این‌جا محله‌ی منه"), ("settings", "تنظیم رویدادها (فقط ادمین)"))
@@ -1731,3 +1735,49 @@ def dare_note(card):
         "caught": f"کارت کُری {fa(card.id)}: مهاجم گیر افتاد{votes}",
         "peace": f"کارت کُری {fa(card.id)}: پرچم سفید",
         "expired": f"کارت کُری {fa(card.id)}: یه شبانه‌روز گذشت و کسی نگهبان نذاشت"}[card.state]
+
+
+# ---- what we know about a player, and leaving
+
+BUTTON_LEAVE = "🗑 حذف حسابم"
+BUTTON_LEAVE_YES = "🗑 آره، پاکش کن"
+GHOST = "رفته #{}"  # no player can take a name with this mark
+SOMEONE = "یکی که از شهر رفته"
+
+PRIVACY = """🔐 چی ازت نگه می‌داریم؟
+
+• شناسه‌ی عددی تلگرامت، که بدونیم تویی. شماره‌ت رو نداریم.
+• لقبت، سکه‌هات و کارهایی که تو بازی کردی.
+• چیزهایی که برای بات می‌نویسی و دکمه‌هایی که می‌زنی. مسئول بازی می‌تونه بخوندشون تا بازی رو درست کنه.
+
+کی چی می‌بینه؟
+
+• بقیه‌ی بازیکن‌ها لقبت، سکه‌هات و داستان کارهات رو می‌بینن. پس اسم واقعیت رو لقبت نکن.
+• چیزهایی که می‌نویسی و می‌زنی، با لقبت، می‌ره برای یه هوش مصنوعی که داوری می‌کنه، داستان می‌گه و خلاصه‌ی بازی رو برای مسئولش می‌نویسه. اون سرویس مال ما نیست. شناسه‌ی تلگرامت براش نمی‌ره.
+• اسم تلگرامت فقط روی کارت کُری میاد، اونم وقتی خودت بازی کنی. دو روز بعد از کارت، از پیش ما پاک می‌شه.
+• حرف‌های گروه رو نگه نمی‌داریم؛ فقط دستورهایی که با / شروع می‌شن.
+
+اینا تا وقتی حساب داری می‌مونن. هر وقت خواستی، حذفش کن:"""
+
+
+def leave_ask(copies, banned):
+    """`copies` is how many days the copies of the database are kept."""
+    id_stays = ("• شناسه‌ی تلگرامت، چون دسترسیت بسته شده و حذف حساب بازش نمی‌کنه." if banned else
+                f"• شناسه‌ی تلگرامت، فقط تا {fa(LEAVE_WAIT // DAY)} روز. تو این مدت نمی‌تونی از نو شروع کنی، "
+                "تا کسی با حذف و شروع دوباره سکه جمع نکنه.")
+    return f"""🗑 مطمئنی؟ این کار برگشت نداره.
+
+پاک می‌شه: لقبت، سکه‌هات، وسیله‌ها و مهارت‌هات، نقشت تو محله، داستان کارهات و هرچی برای بات نوشتی.
+
+می‌مونه:
+{id_stays}
+• پیام‌هایی که قبلاً تو گروه‌ها رفته و بقیه هم توشون هستن.
+• نسخه‌ی پشتیبان بازی، تا {fa(copies)} روز."""
+
+
+GOODBYE = "👋 حسابت پاک شد. ممنون که همشهری ما بودی!"
+BOUNTY_BACK = "👋 یکی که رو سرش جایزه گذاشته بودی از شهر رفت. {} سکه‌ت برگشت."
+
+
+def gone(seconds):
+    return f"👋 حسابت رو حذف کردی. {fa(max(1, math.ceil(seconds / DAY)))} روز دیگه می‌تونی از نو شروع کنی."

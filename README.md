@@ -9,7 +9,7 @@ A game of chaos inside Telegram, played in Persian. There is one shared city on 
 
 The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
 
-Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md) and [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md).
+Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md), [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md) and [before strangers play](docs/superpowers/specs/2026-12-25-before-strangers-design.md): copies, automatic start, deleting an account and the load test.
 
 ## Status
 
@@ -70,7 +70,32 @@ python3 scripts/try_speed.py    # how long do five game requests take, with this
 .venv/bin/python -m hergomesh
 ```
 
-Only one copy can run on a database: a second one stops at once and names the process that is running. The lock is the file `hergomesh.db.lock`; it may stay behind and needs no cleaning. A copy on another machine with the same token is not stopped, but the owner gets a `Conflict` alarm. Everything is stored in `hergomesh.db`. To back it up while the bot is running, use SQLite's own command, because a plain copy of the file can miss recent data:
+Only one copy can run on a database: a second one stops at once and names the process that is running. The lock is the file `hergomesh.db.lock`; it may stay behind and needs no cleaning. A copy on another machine with the same token is not stopped, but the owner gets a `Conflict` alarm. Everything is stored in `hergomesh.db`.
+
+### Start by itself
+
+```bash
+.venv/bin/python scripts/service.py install            # on a server
+.venv/bin/python scripts/service.py install --tunnel   # at home, without an address of your own
+systemctl --user start hergomesh
+```
+
+This makes systemd start the bot with the computer and ten seconds after a crash. It needs no root and starts nothing by itself. With `--tunnel` it also runs `cloudflared`; each time that gives another address, it is written to `WEB_URL` in `.env` and the bot starts again. Start that one with `systemctl --user start hergomesh-tunnel`. A bot that was started by hand has to be stopped first. `systemctl --user status hergomesh` shows how it is doing, `scripts/service.py remove` takes everything away.
+
+### Copies of the database
+
+The bot makes one copy a day in `backups/` (`BACKUP_DIR` in `.env`), checks that it can be read, and keeps the last 14. When a copy fails the owner gets an alarm. The copies are on the same disk as the game, so they do not help when the disk breaks: copy the folder to another place from time to time.
+
+To go back to a copy, stop the bot first, and move the old files away together:
+
+```bash
+systemctl --user stop hergomesh      # or stop it where you started it
+mkdir broken && mv hergomesh.db* broken/
+cp backups/hergomesh-2026-12-25.db hergomesh.db
+systemctl --user start hergomesh
+```
+
+What happened after the copy is lost. That includes deleted accounts: whoever left after that day is back, and has to be deleted again. For a copy at any other moment use SQLite's own command, because a plain copy of the file can miss recent data:
 
 ```bash
 sqlite3 hergomesh.db ".backup backup.db"
@@ -108,7 +133,7 @@ Open `http://127.0.0.1:8765` and enter the token. The panel binds to localhost b
 
 ## Logs, the journal and the hourly report
 
-Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day, and nothing is deleted:
+Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day. Nothing is deleted, except the lines about a player who deletes the account:
 
 - `hergomesh.log`: the program's own log.
 - `journal-YYYY-MM-DD.jsonl`: what players write and tap, every message and die of the bot, every request to the model with its answer and time, and the warnings and errors. It has no Telegram ids: players are "بازیکن ۳ «nickname»" and groups are neighborhoods. Phone numbers and @usernames that someone writes are hidden.
@@ -122,6 +147,17 @@ To give the journal to an AI, turn it into one readable text:
 ```bash
 python3 scripts/journal_export.py 2026-12-21 -o day.md
 ```
+
+## What is kept about a player
+
+`/privacy` tells players what the game keeps, who sees it and that their texts go to a model service. The same screen, or `/forget`, deletes the account after a second question:
+
+- **Gone at once:** nickname, coins, skills, tools, office, and the text of their own stories.
+- **Gone within minutes:** their messages in groups and in the channel, and their lines in the journal. If that fails, the owner gets an alarm and it is tried again every hour.
+- **After 7 days:** the Telegram id. Until then nobody can start again, so that deleting is no way to collect the first coins twice. For a banned player the id stays, or leaving would lift the ban.
+- **Stays:** numbers without a name, stories of a whole crew, where "somebody who left the city" stands in place of the name, and the daily copies for 14 days.
+
+Copies that you make by hand keep the data of people who left. Delete them when you do not need them.
 
 ## In a group
 
@@ -174,6 +210,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/people` | other players, to rob, attack, put a bounty on, bail out or break out of jail |
 | Private | `/me` | coins, energy, skills, tools, jail, your weakness, the offices of your neighborhood, and the guard that answers attacks for you |
 | Private | `/nick name` | change your nickname |
+| Private | `/privacy`, `/forget` | what the game keeps about you, and deleting your account |
 | Private | `/bounty name coins` | put a bounty on someone |
 | Private | `/bail name` | get someone out of jail |
 | Both | `/top` | the richest players and neighborhoods |
@@ -194,6 +231,15 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 .venv/bin/python -m pytest
 .venv/bin/python scripts/test.py   # the same, in parallel
 ```
+
+How the whole game does in a busy hour, with hundreds of players who tap at random, a stand-in Telegram and a stand-in model:
+
+```bash
+.venv/bin/python scripts/load.py                  # 200 players at the same time, about a minute
+.venv/bin/python scripts/load.py --players 60 --models 2 --minutes 20
+```
+
+It fails when something was logged as an error, a number is wrong at the end, or players wait too long, and it names what held the game up. Nothing leaves the computer.
 
 If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
 

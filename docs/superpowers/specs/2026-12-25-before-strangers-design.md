@@ -1,0 +1,60 @@
+# Before strangers play: copies, automatic start, leaving, a busy hour
+
+Approved by the owner on 2026-12-25 as four jobs. Friends can forgive a lost city or a bot that is off;
+strangers cannot, and they may ask to be forgotten.
+
+## What gets built
+
+1. **A copy of the database every day** (`backup.py`), made by the bot itself so that a failure is an alarm.
+   A copy gets its name only after it was read back. 14 are kept.
+2. **Automatic start** (`scripts/service.py`): user units of systemd for the bot and, at home, for the tunnel.
+3. **Privacy text and deleting an account** (`bot/goodbye.py`, `game/leave.py`).
+4. **A busy hour** (`scripts/load.py`): the real game and its real queues, with players who tap at random.
+
+## Decisions about leaving
+
+- The row in `players` stays, empty and closed, because crews, votes and stories of others point at it.
+- Nobody leaves in the middle of a fight, a heist, a robbery of an office, a case or a trial: others wait for the end.
+- Coins that others had put on this head go back to them.
+- The database changes in one transaction. Old messages and the journal come after it; the table `gone`
+  remembers what is left to do, also after a restart.
+- A nickname is free text and may be a word of the program (`thief`) or part of a longer word. So it is
+  replaced only in sentences, never in the keys and codes of the stored JSON.
+
+## What the load test found (all fixed)
+
+| Found | Cause |
+|---|---|
+| Every tick and tap slower with the age of the city | no indexes; `tests/test_big_city.py` now reads the query plans |
+| "The referee is reading it" stayed for good | the job was dropped meanwhile, and nobody caught that refusal |
+| The game stood still for up to 0.7 s when an account was deleted | the journal was locked until its files were clean |
+| 100 small queries took 600 ms in place of 0.6 | Python runs one thread at a time and each query gives its turn away, so a thread that never rests holds the game up; work on the journal now rests every 50 lines |
+
+## How much it can carry
+
+Measured on 2026-12-25 with a city of 3000, players who do something every 20 seconds, and a model that
+answers in 14 seconds. Real players are slower, so read these as the worst minute, not as the size of the city.
+
+| Players at the same moment | Referee questions without an answer in time: one model | two models |
+|---|---|---|
+| 30 | 1% | not measured |
+| 60 | 17–26% | 0% |
+| 100 | 50–62% | 9–18% |
+| 200 | about 80% | not measured |
+
+Without an answer the game goes on with its ready texts. Up to 200 players 95 of 100 first answers come within
+a second. At 300 the limit of 25 messages a second to Telegram is full and they take 5 seconds; at 1000, minutes.
+The processor is never the limit.
+
+## Approaches
+
+- **Chosen: copies inside the bot, and systemd.** Both are there already and a failure is heard.
+- **Docker and cron.** One more thing to download, and a cron job that fails tells nobody.
+- **Deleting the whole row of a player.** Simpler to explain, but it breaks the crews, votes and trials of others.
+
+## Limits
+
+- The copies are on the same disk. A second place is a decision of the owner.
+- Going back to a copy brings back accounts that were deleted after it.
+- Deleting an account looks for the name in every story: 0.2 s in a city of 3000, and longer in a bigger one.
+- The load test knows nothing of the real Telegram or the real model: no refused request, no slow network.

@@ -18,6 +18,7 @@ class Config:
     llm_concurrency: int
     providers: list
     log_dir: str = "logs"
+    backup_dir: str = ""  # for the daily copies of the database; empty: no copies
     web_url: str = ""  # the public https address of the web app; empty: no web app
     web_host: str = "127.0.0.1"
     web_port: int = WEB_PORT
@@ -72,6 +73,7 @@ def load_config(env_path=".env", environ=os.environ) -> Config:
         llm_concurrency=_number(values.get("LLM_CONCURRENCY")) or 3,
         providers=providers,
         log_dir=values.get("LOG_DIR") or "logs",
+        backup_dir=values.get("BACKUP_DIR") or "backups",
         web_url=values.get("WEB_URL", ""),
         web_host=values.get("WEB_HOST") or "127.0.0.1",
         web_port=_number(values.get("WEB_PORT")) or WEB_PORT)

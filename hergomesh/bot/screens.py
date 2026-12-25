@@ -104,6 +104,17 @@ class Screens:
             *(((Button(texts.BUTTON_PLACES, "places"),),) if operations.movable(job) and self._other_hoods(job) else ()),
             (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))), note)
 
+    async def _show_open(self, tg_id, message_id, player_id, note="", rows=()):
+        """The card after a wait for the model or the dice. The player may have dropped the job
+        meanwhile with a button; then what happened is told, and that there is no job any more."""
+        job = operations.current(self.store, player_id, self.clock())
+        if job:
+            await self._show_card(tg_id, message_id, job, note, rows)
+            return
+        gone = texts.REFUSED["no_job"]
+        await self._finish(tg_id, message_id, f"{note}\n\n{gone}" if note else gone,
+                           (*rows, (Button(texts.BUTTON_AGAIN, "jobs"),)), note)
+
     def _chase_rows(self):
         return ((Button(texts.BUTTON_RUN, "run"),),)
 
@@ -150,7 +161,7 @@ class Screens:
                 await self._send(tap.chat_id, texts.REFUSED[refused.code], ((Button(texts.BUTTON_CARD, "card"),),))
                 return
             jailed = self.store.player(player_id)["jail_until"] > self.clock()
-            await self._show_card(tap.chat_id, None, self._job(player_id), self._with_officer(player_id, note),
+            await self._show_open(tap.chat_id, None, player_id, self._with_officer(player_id, note),
                                   self._escape_rows(player_id) if jailed else ())
         return Popup(after=roll())
 
@@ -336,7 +347,7 @@ class Screens:
                 self._daily_progress(player_id, reply.move)
         jailed = self.store.player(player_id)["jail_until"] > self.clock()
         note = self._with_officer(player_id, "\n\n".join(map(texts.reply_note, done)))
-        await self._show_card(tg_id, None, self._job(player_id), note,
+        await self._show_open(tg_id, None, player_id, note,
                               self._escape_rows(player_id) if jailed else ())
 
     async def _knock(self, tg_id, player_id, result, plan):
@@ -481,7 +492,7 @@ class Screens:
                                self._chase_rows() if fleeing else
                                ((Button(texts.BUTTON_CARD, "card"),),) if job else ())
         elif reply.status == "unclear":
-            await self._show_card(tg_id, message_id, self._job(player_id), texts.UNCLEAR)
+            await self._show_open(tg_id, message_id, player_id, texts.UNCLEAR)
         elif reply.status == "early":
             await self._finish(tg_id, message_id, texts.EARLY_PLAN, (
                 (Button(texts.BUTTON_EARLY, f"early:{reply.job.id}:{reply.job.plans}"),),))
@@ -495,6 +506,6 @@ class Screens:
                                ((Button(texts.BUTTON_AGAIN, "jobs"),),))
         else:
             jailed = reply.step is not None and reply.step.jailed
-            await self._show_card(tg_id, message_id, self._job(player_id),
+            await self._show_open(tg_id, message_id, player_id,
                                   self._with_officer(player_id, texts.reply_note(reply)),
                                   self._escape_rows(player_id) if jailed else ())

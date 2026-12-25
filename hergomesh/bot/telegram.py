@@ -22,6 +22,7 @@ from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
                            MenuButtonDefault, MenuButtonWebApp, Message, ReplyKeyboardMarkup,
                            WebAppInfo)
 
+from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
 from hergomesh.bot.messages import Card, Edit, Popup, Roll, Send
@@ -343,7 +344,8 @@ async def run(config, session=None, journal=None):
                           usage=store.bump_usage, journal=journal)
         stages = Stages(Outbox(bot))
         app = App(store, referee, stages, me.username, config.owner_id,
-                  config.news_channel_id, journal=journal, link=link)
+                  config.news_channel_id, journal=journal, link=link,
+                  backup=partial(backup.daily, config.db_path, config.backup_dir) if config.backup_dir else None)
         app.inline = bool(me.supports_inline_queries)
         private = (*texts.PRIVATE_MENU, texts.DARE_MENU) if app.inline else texts.PRIVATE_MENU
         for menu, scope in ((private, BotCommandScopeAllPrivateChats()),

@@ -1,5 +1,7 @@
 """The journal of everything that happens, the hourly report and the alarms for the owner."""
 
+import threading
+
 from hergomesh.bot import texts as words
 from hergomesh.bot.controller import Send
 from hergomesh.journal import ACTOR, Journal
@@ -199,3 +201,13 @@ def test_a_group_command_belongs_to_the_group_and_names_who_wrote_it(tmp_path):
     kept = [e for e in entries(town) if e["kind"] == "player"]
     assert kept[0]["actor"] == f"گروه محله‌ی {hood}" and kept[0]["text"] == "/top"
     assert kept[0]["by"].startswith("بازیکن ") or kept[0]["by"] == "یه تازه‌وارد"
+
+
+def test_the_game_does_not_wait_while_the_report_reads_the_day(tmp_path):
+    town = Town(journal=Journal(tmp_path, clock=lambda: town.now), owner_id=99)
+    town.dm(1, "/start")
+    readers, real = [], town.app.journal.read
+    town.app.journal.read = lambda *args: readers.append(threading.current_thread()) or real(*args)
+    town.run(town.app._report(town.now - 10, town.now + 10))
+    assert readers and threading.main_thread() not in readers
+    assert town.sent[-1].chat_id == 99

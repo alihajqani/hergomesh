@@ -1,4 +1,4 @@
-from hergomesh.config import load_config
+from hergomesh.config import Config, load_config
 
 FILE = """# comment
 BOT_TOKEN="from-file"
@@ -49,3 +49,9 @@ def test_the_web_app_is_off_until_it_has_an_address(tmp_path):
     assert (config.web_url, config.web_host, config.web_port) == ("", "127.0.0.1", 8080)
     config = load_config(tmp_path / "none", {"WEB_URL": "https://city.example/", "WEB_PORT": "9000"})
     assert (config.web_url, config.web_port) == ("https://city.example/", 9000)
+
+
+def test_the_daily_copies_have_a_folder_unless_nobody_asked(tmp_path):
+    assert load_config(tmp_path / "none", {}).backup_dir == "backups"
+    assert load_config(tmp_path / "none", {"BACKUP_DIR": "/mnt/safe"}).backup_dir == "/mnt/safe"
+    assert Config("42:TEST", None, None, "city.db", 3, []).backup_dir == ""  # so that no test writes there

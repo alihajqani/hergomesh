@@ -34,12 +34,19 @@ CREATE TABLE IF NOT EXISTS actions(
   id INTEGER PRIMARY KEY, player_id INTEGER NOT NULL, target_id INTEGER, kind TEXT NOT NULL,
   success INTEGER NOT NULL, delta INTEGER NOT NULL, story TEXT NOT NULL, layer INTEGER NOT NULL,
   hidden INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS actions_player ON actions(player_id);
+CREATE INDEX IF NOT EXISTS actions_target ON actions(target_id) WHERE target_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS actions_time ON actions(created_at);
 CREATE TABLE IF NOT EXISTS bounties(
   id INTEGER PRIMARY KEY, placer_id INTEGER NOT NULL, target_id INTEGER NOT NULL,
   amount INTEGER NOT NULL, claimed_by INTEGER, created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS bounties_open ON bounties(target_id) WHERE claimed_by IS NULL;
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, neighborhood_id INTEGER, state TEXT NOT NULL,
   ends_at REAL NOT NULL, data TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS events_open ON events(ends_at) WHERE state!='done';
+CREATE INDEX IF NOT EXISTS events_action ON events(json_extract(data, '$.action'));
+CREATE INDEX IF NOT EXISTS events_time ON events(kind, created_at);
 CREATE TABLE IF NOT EXISTS event_members(
   event_id INTEGER NOT NULL, player_id INTEGER NOT NULL, role TEXT,
   choice TEXT NOT NULL DEFAULT 'loyal', PRIMARY KEY(event_id, player_id));
@@ -78,6 +85,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   state TEXT NOT NULL, ends_at REAL NOT NULL, data TEXT NOT NULL, won INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_open ON jobs(player_id) WHERE state IN ('open', 'chase');
+CREATE INDEX IF NOT EXISTS jobs_chase ON jobs(ends_at) WHERE state='chase';
+CREATE INDEX IF NOT EXISTS jobs_player ON jobs(player_id);
 CREATE TABLE IF NOT EXISTS chats(
   player_id INTEGER PRIMARY KEY, day INTEGER NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS waiting(player_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL);
@@ -98,6 +107,7 @@ CREATE TABLE IF NOT EXISTS fights(
   state TEXT NOT NULL, way TEXT NOT NULL DEFAULT 'guard', ends_at REAL NOT NULL, action_id INTEGER,
   data TEXT NOT NULL, created_at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS fights_state ON fights(state);
+CREATE INDEX IF NOT EXISTS fights_action ON fights(action_id);
 CREATE TABLE IF NOT EXISTS guards(
   player_id INTEGER PRIMARY KEY, tools TEXT NOT NULL DEFAULT '[]', quiet INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS studied(
@@ -140,6 +150,8 @@ CREATE TABLE IF NOT EXISTS dare_pairs(
   a_id INTEGER NOT NULL, b_id INTEGER NOT NULL, a_points INTEGER NOT NULL DEFAULT 0,
   b_points INTEGER NOT NULL DEFAULT 0, a_flag INTEGER NOT NULL DEFAULT 0, b_flag INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(a_id, b_id));
+CREATE TABLE IF NOT EXISTS gone(
+  player_id INTEGER PRIMARY KEY, until REAL, erased INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS looks(player_id INTEGER PRIMARY KEY, theme TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -150,6 +162,7 @@ class Store:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA secure_delete=ON")  # what a player deletes is not in the file any more
         self.db.executescript(SCHEMA)
         self._depth = 0
         self.busy = set()  # players whose plan the referee is judging now

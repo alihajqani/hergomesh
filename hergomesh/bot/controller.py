@@ -11,18 +11,19 @@ import time
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, detective, duty, fight, screens, texts, today
+from hergomesh.bot import arrival, detective, duty, fight, goodbye, screens, texts, today
 from hergomesh.bot.arrival import Arrival
 from hergomesh.bot.dare import Dares
 from hergomesh.bot.detective import Detective
 from hergomesh.bot.duty import Duty
 from hergomesh.bot.fight import Fights
+from hergomesh.bot.goodbye import Goodbye
 from hergomesh.bot.messages import Button, Card, Edit, Popup, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
 from hergomesh.bot.today import Today
-from hergomesh.game import body, city, court, dares, fights, freetext, heist, missions, officer, offices, opening, operations, plans, whodunit, world
+from hergomesh.game import body, city, court, dares, fights, freetext, heist, leave, missions, officer, offices, opening, operations, plans, whodunit, world
 from hergomesh.game.errors import Refused, check_free
-from hergomesh.journal import ACTOR
+from hergomesh.journal import ACTOR, known_as
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
                                   nickname_ok, normalize, random_nickname)
 from hergomesh.referee import HEIST_TASK
@@ -43,11 +44,11 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
            "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS,
-           **today.BUTTONS, **detective.BUTTONS}
+           **today.BUTTONS, **detective.BUTTONS, **goodbye.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
                *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS, *today.BUTTONS,
-               *detective.PRIVATE}
+               *detective.PRIVATE, *goodbye.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -56,12 +57,12 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
+class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Goodbye):
     BIG_STORY = BIG_STORY
 
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
-                 link=None):
+                 link=None, backup=None):
         self.store = store
         self.referee = referee
         self.journal = journal  # None: nothing is recorded or reported
@@ -70,9 +71,13 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
         self._labels = {}  # (chat, message) -> {button data: its words}
         self.at = lambda tg_id: nullcontext()  # the web app puts what a player sees on their open page
         self.link = link  # None: nobody watches the connection
+        self.backup = backup  # makes the copy of the day when it is not there; None: no copies
+        self._backup_at = float("-inf")  # when to look at the copies again
         self.inline = False  # the owner turned inline mode on, so there are dares
         self._showing = set()  # dares whose card is being edited
         self._forgot_at = float("-inf")  # when old names were last deleted
+        self._erasing = set()  # players who left and whose old messages are being removed
+        self._erase_at = float("-inf")  # when to try that again after a failure
         self._alarmed_at = self._told_at = float("-inf")
         self.bot_username = bot_username
         self.owner_id = owner_id
@@ -135,7 +140,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
             return "کانال خبر"
         if chat_id > 0:
             player = self.store.player_by_tg(chat_id)
-            return f"بازیکن {fa(player['id'])} «{player['nickname']}»" if player else "یه تازه‌وارد"
+            return f"{known_as(player['id'])}{player['nickname']}»" if player else "یه تازه‌وارد"
         row = self.store.one("SELECT name FROM neighborhoods WHERE chat_id=?", chat_id)
         return f"گروه محله‌ی {row['name']}" if row else "یه گروه"
 
@@ -204,6 +209,17 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
         if await self._direct(Send(self.owner_id, texts.outages(spans))) is not None:
             self.link.told(outages)
 
+    async def _back_up(self, now):
+        """The copy of the database, in a thread, because a big one takes a while. After a failure the
+        next try is an hour later."""
+        if self.backup is None or now < self._backup_at:
+            return
+        self._backup_at = now + digest.HOUR  # before the thread, so the next tick does not repeat it
+        try:
+            await asyncio.to_thread(self.backup, now)
+        except Exception:
+            log.exception("the daily copy of the database failed")
+
     async def _hourly(self, now):
         if not (self.journal and self.owner_id):
             return
@@ -217,7 +233,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
     async def _report(self, since, until, asked=False):
         """The model tells the owner what happened. An hour without players is not reported,
         unless the owner asked."""
-        entries = self.journal.read(since, until + 1 if asked else until)
+        entries = await asyncio.to_thread(self.journal.read, since, until + 1 if asked else until)
         if digest.has_play(entries):
             text = await digest.report(self.referee, entries, since, until)
         elif asked:
@@ -229,6 +245,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
     def _player(self, tg_id, neighborhood_id=CENTER_ID):
         """The player for this Telegram account, made on first contact."""
         player = self.store.player_by_tg(tg_id)
+        if player and player["banned"]:  # perhaps the empty row of somebody who left
+            return player, False
         if player:
             body.ensure(self.store, player["id"], self.names)  # for players from before bodies
             if player["neighborhood_id"] == CENTER_ID and neighborhood_id != CENTER_ID:
@@ -335,6 +353,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
     async def private_message(self, tg_id, text):
         written = text
         player, is_new = self._player(tg_id)
+        if leave.until(self.store, player["id"]) is not None:
+            await self._send(tg_id, self._shut(player))  # and nothing about this person is kept again
+            return
         if not player["dm"]:
             self.store.run("UPDATE players SET dm=1 WHERE id=?", player["id"])
         text = texts.COMMAND_OF.get(text.strip(), text)
@@ -349,7 +370,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
         if not (tg_id == self.owner_id and command in OWNER_COMMANDS):
             self._record("player", written, tg_id)
 
-        if player["banned"]:
+        if player["banned"] and command not in goodbye.COMMANDS:
             await self._send(tg_id, texts.REFUSED["banned"])
             return
         if not text.lstrip().startswith("/"):
@@ -385,6 +406,12 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
             return
         if command == "/case":
             await self._show_cases(tg_id, player)
+            return
+        if command == "/privacy":
+            await self._show_privacy(tg_id)
+            return
+        if command == "/forget":
+            await self._ask_leave(tg_id, player)
             return
         if command == "/paper":
             await self._show_paper(tg_id, player["id"])
@@ -731,6 +758,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
 
     def _move(self, tg_id, neighborhood_id):
         player, _ = self._player(tg_id, neighborhood_id)
+        if player["banned"]:
+            return self._shut(player)
         if player["neighborhood_id"] != neighborhood_id:
             if self.clock() - player["moved_at"] < 7 * DAY:
                 return texts.HERE_WAIT
@@ -774,9 +803,10 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
             neighborhood_id = self.store.neighborhood_for_chat(chat_id)["id"]
             self._touch(neighborhood_id)
         player, is_new = self._player(tg_id, neighborhood_id or CENTER_ID)
-        if player["banned"]:
-            return Popup(texts.REFUSED["banned"])
-        stats.seen(self.store, player["id"], self.clock())
+        if leave.until(self.store, player["id"]) is not None or player["banned"] and name not in goodbye.BUTTONS:
+            return Popup(self._shut(player))
+        if not player["banned"]:
+            stats.seen(self.store, player["id"], self.clock())
         if self._asked.get(chat_id) in ("go", "daily"):
             del self._asked[chat_id]  # any other button means: not yet
         tap = Tap(player, chat_id, message_id, neighborhood_id)
@@ -1047,15 +1077,16 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares):
         await self._alarm(now)
         await self._tell_outages(now)
         due = self.store.all(
-            "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY id", now)
+            "SELECT id FROM events WHERE state!='done' AND ends_at<=? ORDER BY ends_at, id", now)
         await asyncio.gather(self._end_chases(now), self._end_raids(now), self._end_fights(now),
-                             self._pay_offices(now), self._tell_cases(now), self._tick_dares(now),
+                             self._pay_offices(now), self._tell_cases(now), self._tick_dares(now), self._tick_gone(now),
                              *(self._close(event["id"], now) for event in due))
         await asyncio.gather(*(self._flush(event_id) for event_id in list(self._dirty)))
         now = self.clock()  # the stories may have taken a while
         await self._open_heists(now)
         await self._open_city(now)
         await self._night_paper(now)
+        await self._back_up(now)
         await self._hourly(self.clock())
 
     async def _close(self, event_id, now):

@@ -65,7 +65,7 @@ const offline = text => { $('line').textContent = text || ''; $('line').hidden =
 function closed(status) {  // nothing can be played any more on this page
   over = true;
   $('dock').hidden = $('nav').hidden = true;
-  const [title, text] = status === 403 ? ['در شهر به روت بسته‌ست', 'دسترسیت به بازی بسته شده.']
+  const [title, text] = status === 403 ? ['در شهر به روت بسته‌ست', 'توی چت بات بنویس /start تا دلیلش رو ببینی.']
     : ticket ? ['این صفحه خیلی وقته بازه', 'ببندش و دوباره از توی ربات بازش کن. چیزی از بازیت گم نشده.']
       : ['شهر از توی تلگرام باز می‌شه', 'برو تو چت ربات هرگومش و دکمه‌ی «شهر» رو کنار جای نوشتن بزن.'];
   $('view').innerHTML = `<article class="card up"><h2>${title}</h2><p>${text}</p></article>`;

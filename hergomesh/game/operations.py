@@ -798,4 +798,4 @@ def flee(store, job_id, idea, endings, layer, now, rng, dice=None) -> Result:
 
 def overdue(store, now) -> list:
     """Chases whose time is over."""
-    return store.all("SELECT id, player_id FROM jobs WHERE state='chase' AND ends_at<=? ORDER BY id", now)
+    return store.all("SELECT id, player_id FROM jobs WHERE state='chase' AND ends_at<=? ORDER BY ends_at, id", now)

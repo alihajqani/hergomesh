@@ -325,6 +325,22 @@ def forget(store, now):
     store.run("DELETE FROM dare_hands WHERE created_at<=?", now - FORGET)
 
 
+def leave(store, tg_id, now):
+    """This person deletes the account. Cards in the chats lose the name, open ones end without points,
+    and nobody can send a revenge to somebody who is not there."""
+    row = store.one("SELECT id FROM dare_people WHERE tg_id=?", tg_id)
+    if not row:
+        return
+    me = row["id"]
+    for dare in store.all("SELECT * FROM dares WHERE ? IN (attacker_id, defender_id, target_id) AND names!='{}'", me):
+        ended = {"state": "peace", "done_at": now, "flag_id": me} if dare["state"] in ("open", "guarded") else {}
+        _change(store, dare["id"], names=_named(dare, me, ""), **ended)
+    for pair in store.all("SELECT a_id, b_id FROM dare_pairs WHERE ? IN (a_id, b_id)", me):
+        _set_pair(store, me, pair["b_id"] if pair["a_id"] == me else pair["a_id"], flag=1)
+    store.run("DELETE FROM dare_hands WHERE ? IN (person_id, target_id)", me)
+    store.run("UPDATE dare_people SET tg_id=-id, honor=0, nudged=0 WHERE id=?", me)
+
+
 # ---- what the card shows
 
 def past(store, person_id) -> tuple:

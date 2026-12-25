@@ -33,9 +33,10 @@ class Dares:
         else:
             await self._reply(tg_id, texts.DARE_OFF)
 
-    def _banned(self, tg_id):
+    def _kept_out(self, tg_id):
+        """Why this person may not play, or None. Most people on a card are not players."""
         player = self.store.player_by_tg(tg_id)
-        return player is not None and bool(player["banned"])
+        return self._shut(player) if player else None
 
     # ---- the list
 
@@ -44,8 +45,9 @@ class Dares:
         self.inline = True
         if chat_type == "channel":
             return Offer(note=texts.DARE_NO_CHANNEL)
-        if self._banned(tg_id):
-            return Offer(note=texts.REFUSED["banned"])
+        shut = self._kept_out(tg_id)
+        if shut:
+            return Offer(note=shut)
         again = _AGAIN.fullmatch(normalize(query))
         hand = dares.offer(self.store, tg_id, name, chat_type, int(again[1]) if again else None, self.clock())
         rows = []
@@ -81,8 +83,9 @@ class Dares:
         found = _BUTTON.fullmatch(data)
         if not found:
             return Popup(texts.DARE_GONE)
-        if self._banned(tg_id):
-            return Popup(texts.REFUSED["banned"])
+        shut = self._kept_out(tg_id)
+        if shut:
+            return Popup(shut)
         dare_id = dares.played(self.store, inline_id, found[1], int(found[2]), self.clock())
         if dare_id is None:
             return Popup(texts.DARE_GONE)

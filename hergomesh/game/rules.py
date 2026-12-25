@@ -75,6 +75,13 @@ def clean_text(text: str, limit: int = 300) -> str:
     return " ".join(text.split())[:limit]
 
 
+def named(nicknames):
+    """A pattern that finds these nicknames in a text, but not inside a longer word. In JSON the end of a
+    line is written \\n, which looks like a letter."""
+    longest = sorted(nicknames, key=len, reverse=True)
+    return re.compile(rf"(?:(?<![\w{HALF_SPACE}])|(?<=\\n))(?:{'|'.join(map(re.escape, longest))})(?![\w{HALF_SPACE}])")
+
+
 def nickname_ok(nick: str) -> bool:
     nick = normalize(nick)
     if not 2 <= len(nick) <= 20 or any(mark in nick for mark in "@#/" + BLANKS):

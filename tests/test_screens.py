@@ -620,3 +620,52 @@ def test_the_early_plan_button_keeps_the_text_when_there_is_no_energy():
 def test_a_plan_over_the_limit_is_told_to_be_shortened():
     town = sent_early("می‌رم تو " * 70)
     assert town.sent[-1].text == words.LONG_PLAN and town.buttons(town.sent[-1]) == ["card"]
+
+
+# ---- the job is gone when the answer comes (found by scripts/load.py on 2026-12-25)
+
+def dropped_meanwhile(town):
+    ops.drop(town.store, me(town)["id"], town.now)
+
+
+def assert_no_job_is_told(town):
+    last = town.sent[-1]
+    assert words.REFUSED["no_job"] in last.text and "jobs" in town.buttons(last)
+
+
+@pytest.mark.parametrize("move", [
+    {"move": "scout"}, {"move": "train", "thing": {"type": "skill", "name": "زور"}},
+    {"move": "get", "thing": {"type": "tool", "name": "زور", "cost": 0}}])  # a skill is no tool: unclear
+def test_a_job_that_was_dropped_while_the_referee_thought(move):
+    town = town_with()
+    waiting = town.app._wait_with_progress
+
+    async def then_dropped(*args, **options):
+        reply = await waiting(*args, **options)
+        dropped_meanwhile(town)
+        return reply
+
+    town.app._wait_with_progress = then_dropped
+    answer(town, move | ENDS)
+    town.dm(ME, "می‌رم ببینم چه خبره")
+    assert_no_job_is_told(town)
+    if move["move"] == "get":
+        assert isinstance(town.sent[-1], Edit)  # in place of "the referee is reading it"
+
+
+def test_a_job_that_was_dropped_while_the_dice_fell():
+    town = town_with()
+    town.app._daily_progress = lambda player_id, key: dropped_meanwhile(town)
+    tap(town, "scout")
+    assert_no_job_is_told(town)
+    assert town.sent[-1].text != words.REFUSED["no_job"]  # what the player found out is told too
+
+
+def test_a_job_that_was_dropped_while_several_moves_ran():
+    town = town_with()
+    town.app._daily_progress = lambda player_id, key: dropped_meanwhile(town) if job(town) else None
+    answer(town, {"plan": False, "moves": [{"move": "scout", "obstacle": place, **ENDS} for place in (1, 2)], "reply": ""})
+    town.dm(ME, "دو بار می‌رم سر و گوش آب بدم")
+    assert last_buttons(town)[0].startswith("all:")
+    tap(town, last_buttons(town)[0])
+    assert_no_job_is_told(town)

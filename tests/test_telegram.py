@@ -338,6 +338,24 @@ def test_run_answers_a_message_and_closes_the_session(tmp_path):
     assert len(session.of(SetMyCommands)) == 2 and session.closed
 
 
+def test_the_running_bot_copies_its_database(tmp_path):
+    config = Config("42:TEST", None, None, str(tmp_path / "city.db"), 3, [], backup_dir=str(tmp_path / "backups"))
+
+    async def scenario():
+        bot = asyncio.create_task(telegram.run(config, session=FakeTelegram()))
+        for _ in range(200):
+            if list(tmp_path.glob("backups/hergomesh-*.db")):
+                break
+            await asyncio.sleep(0.01)
+        bot.cancel()
+        with suppress(asyncio.CancelledError):
+            await bot
+
+    asyncio.run(scenario())
+    [copy] = tmp_path.glob("backups/*")
+    assert Store(str(copy)).neighborhood(1)
+
+
 def polling(tmp_path, failures, until):
     """Run the bot through these failed polls and one message; what the journal and session hold."""
     session = FakeTelegram([{"update_id": 1, "message": {
