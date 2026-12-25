@@ -404,3 +404,21 @@ def test_the_judge_waits_as_long_as_the_free_service_needs():
     waited = []
     judge(Referee([ONE], transport=lambda url, key, body, timeout: waited.append(timeout) or GOOD))
     assert waited[0] >= 60
+
+
+def test_persian_goes_to_the_model_as_it_is(monkeypatch):
+    """As \\u codes each letter takes six bytes in place of two, and a server in Iran loses a connection
+    to Cloudflare that sends more than about 20 KB."""
+    from hergomesh import referee
+    sent = []
+
+    class Opener:
+        def open(self, request, timeout):
+            sent.append(request.data)
+            raise URLError("enough")
+
+    monkeypatch.setattr(referee, "_OPENER", Opener())
+    body = {"messages": [{"content": "سلام " * 1000 + "\ud800"}]}  # half a letter must not stop the game
+    with pytest.raises(URLError):
+        http_transport("https://x.example", "k", body, 5)
+    assert len(sent[0]) < 10_000 and json.loads(sent[0])["messages"][0]["content"].startswith("سلام سلام")

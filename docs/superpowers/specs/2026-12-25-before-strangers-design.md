@@ -52,6 +52,14 @@ The processor is never the limit.
 - **Docker and cron.** One more thing to download, and a cron job that fails tells nobody.
 - **Deleting the whole row of a player.** Simpler to explain, but it breaks the crews, votes and trials of others.
 
+## A server in Iran (added the same day)
+
+The owner's server cannot reach Telegram. It uses a Cloudflare Worker of its own, not the one of another bot on
+that server, so that a change here cannot break the other. Connections from there to Cloudflare stall after
+some 20 KB, so requests are small and never share a connection. An answer that is not from Telegram (a wrong
+secret, the daily limit of Cloudflare) counts as "Telegram cannot be reached": the bot waits and tries again.
+Not measured yet: the real model from that server, and how long such a server stays connected.
+
 ## Limits
 
 - The copies are on the same disk. A second place is a decision of the owner.

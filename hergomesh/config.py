@@ -1,6 +1,7 @@
 """Settings from the environment and from a `.env` file."""
 
 import os
+import sys
 from dataclasses import dataclass
 
 from hergomesh.referee import Provider
@@ -22,6 +23,8 @@ class Config:
     web_url: str = ""  # the public https address of the web app; empty: no web app
     web_host: str = "127.0.0.1"
     web_port: int = WEB_PORT
+    telegram_base: str = ""  # the https address of deploy/telegram-gateway.js; empty: Telegram itself
+    telegram_secret: str = ""
 
 
 def read_env_file(path) -> dict:
@@ -52,6 +55,9 @@ def _number(value):
 def load_config(env_path=".env", environ=os.environ) -> Config:
     """Values in the environment win over the file."""
     values = read_env_file(env_path) | dict(environ)
+    base, secret = (values.get(f"TELEGRAM_{name}", "") for name in ("API_BASE", "GATEWAY_SECRET"))
+    if base and not (base.startswith("https://") and secret):
+        sys.exit("TELEGRAM_API_BASE must start with https:// and needs TELEGRAM_GATEWAY_SECRET.")
     providers = []
     for number in (1, 2):
         url, key, model = (values.get(f"LLM_{number}_{part}", "")
@@ -76,4 +82,5 @@ def load_config(env_path=".env", environ=os.environ) -> Config:
         backup_dir=values.get("BACKUP_DIR") or "backups",
         web_url=values.get("WEB_URL", ""),
         web_host=values.get("WEB_HOST") or "127.0.0.1",
-        web_port=_number(values.get("WEB_PORT")) or WEB_PORT)
+        web_port=_number(values.get("WEB_PORT")) or WEB_PORT,
+        telegram_base=base, telegram_secret=secret)

@@ -82,6 +82,18 @@ systemctl --user start hergomesh
 
 This makes systemd start the bot with the computer and ten seconds after a crash. It needs no root and starts nothing by itself. With `--tunnel` it also runs `cloudflared`; each time that gives another address, it is written to `WEB_URL` in `.env` and the bot starts again. Start that one with `systemctl --user start hergomesh-tunnel`. A bot that was started by hand has to be stopped first. `systemctl --user status hergomesh` shows how it is doing, `scripts/service.py remove` takes everything away.
 
+### On a server that cannot reach Telegram
+
+`api.telegram.org` does not answer from servers in Iran, but Cloudflare does. `deploy/telegram-gateway.js` is a Cloudflare Worker that passes on only the calls this bot makes, and only with a secret.
+
+1. Cloudflare > Workers: create a Worker, paste the file, deploy. Keep Workers Logs off: the address of a request contains the bot's token.
+2. In its settings add a **Secret** `GATEWAY_SECRET` (`openssl rand -hex 24`) and a custom domain, because `workers.dev` may be blocked.
+3. In `.env`: `TELEGRAM_API_BASE=https://that-domain` and `TELEGRAM_GATEWAY_SECRET`.
+4. For the page: a DNS record that points to the server (proxied), `deploy/game.nginx` with a certificate, and `WEB_URL` and `WEB_PORT=8090` in `.env`.
+5. `deploy/hergomesh.service` is the systemd unit for a server with other programs on it. Only one copy of the bot may run: stop the old one, then move `hergomesh.db`.
+
+A free Worker takes 100,000 requests a day for the whole Cloudflare account; when they are used up the bot waits until midnight UTC. Each message, edit, die and tap is one, and an idle bot needs about 9,000. Measured on a server in Iran on 2026-12-25: of requests of 10 KB to Cloudflare none got stuck, of 25 KB two of eight. So through the gateway every request has its own connection, and Persian text is sent as it is, also to the model.
+
 ### Copies of the database
 
 The bot makes one copy a day in `backups/` (`BACKUP_DIR` in `.env`), checks that it can be read, and keeps the last 14. When a copy fails the owner gets an alarm. The copies are on the same disk as the game, so they do not help when the disk breaks: copy the folder to another place from time to time.

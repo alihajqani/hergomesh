@@ -154,7 +154,7 @@ def _retry_after_seconds(error) -> float | None:
 
 def http_transport(url: str, api_key: str, body: dict, timeout: float) -> str:
     request = urllib.request.Request(
-        url, data=json.dumps(body).encode(),
+        url, data=json.dumps(body, ensure_ascii=False).encode("utf-8", "replace"),
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
                  "User-Agent": "python-client/1.0"})
     try:

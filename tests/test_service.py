@@ -56,8 +56,8 @@ def test_without_the_tunnel_there_is_one_unit(tmp_path):
 # ---- the temporary address
 
 def test_the_address_is_found_in_what_cloudflared_says():
-    line = "2026-12-24T20:08:26Z INF |  https://fingers-namespace-penguin-quit.trycloudflare.com      |"
-    assert tunnel.address(line) == "https://fingers-namespace-penguin-quit.trycloudflare.com"
+    line = "2026-12-24T20:08:26Z INF |  https://four-made-up-words.trycloudflare.com      |"
+    assert tunnel.address(line) == "https://four-made-up-words.trycloudflare.com"
     assert tunnel.address("Requesting new quick Tunnel on trycloudflare.com...") is None
     assert tunnel.address('failed: Post "https://api.trycloudflare.com/tunnel": dial tcp: timeout') is None
 

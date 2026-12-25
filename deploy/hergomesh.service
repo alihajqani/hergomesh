@@ -1,0 +1,29 @@
+# /etc/systemd/system/hergomesh.service, for a server with other programs on it.
+# The code is in /opt/hergomesh; the city, its copies and the logs are in /opt/hergomesh/data.
+[Unit]
+Description=Hergomesh, the game in Telegram
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=hergomesh
+Group=hergomesh
+WorkingDirectory=/opt/hergomesh
+ExecStart=/opt/hergomesh/.venv/bin/python -m hergomesh
+Environment=PYTHONDONTWRITEBYTECODE=1 DB_PATH=data/hergomesh.db LOG_DIR=data/logs BACKUP_DIR=data/backups
+Restart=always
+RestartSec=10
+TimeoutStopSec=60
+# Measured: about 170 MB. The limits protect the other programs.
+MemoryMax=500M
+CPUQuota=80%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/hergomesh/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

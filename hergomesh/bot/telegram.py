@@ -6,12 +6,14 @@ nothing a player or the model writes can change their formatting.
 
 import asyncio
 import itertools
+import json
 import logging
 from contextlib import suppress
 from functools import partial
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import GetUpdates
@@ -21,6 +23,7 @@ from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
                            InlineQueryResultArticle, InlineQueryResultsButton, InputTextMessageContent, KeyboardButton,
                            MenuButtonDefault, MenuButtonWebApp, Message, ReplyKeyboardMarkup,
                            WebAppInfo)
+from aiohttp import ClientSession, FormData, TCPConnector
 
 from hergomesh import backup
 from hergomesh.bot import texts
@@ -42,6 +45,7 @@ PER_SECOND = 25  # Telegram allows a bot about 30 messages a second
 ANSWER_WITHIN = 5  # Telegram forgets a tap after some seconds
 FINISH_PLANS = 30  # seconds that running plans get when the bot stops
 FINISH_TICKS = 10
+GATEWAY_SECONDS = 20  # a request through the gateway that takes longer is stuck
 GROUPS = {"group", "supergroup"}
 SAME = "message is not modified"  # how Telegram refuses an edit that changes nothing
 NO_ANSWER = (TelegramNetworkError, TelegramServerError, ClientDecodeError)
@@ -311,6 +315,41 @@ class Session(AiohttpSession):
             raise
 
 
+class Gateway(Session):
+    """Reaches Telegram through deploy/telegram-gateway.js. A server in Iran loses a connection to
+    Cloudflare that has sent some 20 KB, so each request gets its own and is as small as it can be."""
+
+    def __init__(self, base, secret):
+        super().__init__(api=TelegramAPIServer.from_base(base), timeout=GATEWAY_SECONDS,
+                         json_dumps=partial(json.dumps, ensure_ascii=False))
+        self._secret = secret
+
+    async def create_session(self):
+        if self._session is None or self._session.closed:
+            self._session = ClientSession(connector=TCPConnector(**self._connector_init, force_close=True),
+                                          headers={"x-gateway-secret": self._secret})
+        return self._session
+
+    def build_form_data(self, bot, method):
+        # The usual form writes each Persian letter as six signs. This bot sends no files.
+        fields = {key: self.prepare_value(value, bot=bot, files={})
+                  for key, value in method.model_dump(warnings=False).items()}
+        fields = {key: value for key, value in fields.items() if value}
+        form = FormData(quote_fields=False, default_to_multipart=bool(fields))
+        for key, value in fields.items():
+            form.add_field(key, value)
+        return form
+
+    def check_response(self, bot, method, status_code, content):
+        if not content.startswith("{"):  # Cloudflare or the Worker; its page may name the token
+            raise TelegramNetworkError(method, f"the gateway itself answered, with status {status_code}")
+        return super().check_response(bot, method, status_code, content)
+
+
+def session_for(config):
+    return Gateway(config.telegram_base, config.telegram_secret) if config.telegram_base else Session()
+
+
 def _watch(link):
     """Tell the link how each long poll ends. The bot polls all the time, so that is enough."""
     async def request(send, bot, method):
@@ -330,7 +369,7 @@ def _watch(link):
 
 
 async def run(config, session=None, journal=None):
-    bot = Bot(config.bot_token, session=session or Session())
+    bot = Bot(config.bot_token, session=session or session_for(config))
     polling = logging.getLogger("aiogram.dispatcher")
     link = page = None
     try:
