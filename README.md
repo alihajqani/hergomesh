@@ -94,9 +94,20 @@ This makes systemd start the bot with the computer and ten seconds after a crash
 
 A free Worker takes 100,000 requests a day for the whole Cloudflare account; when they are used up the bot waits until midnight UTC. Each message, edit, die and tap is one, and an idle bot needs about 9,000. Measured on a server in Iran on 2026-12-25: of requests of 10 KB to Cloudflare none got stuck, of 25 KB two of eight. So through the gateway every request has its own connection, and Persian text is sent as it is, also to the model.
 
+### A new version on the server
+
+```bash
+.venv/bin/python scripts/deploy.py --check   # what runs there, and what would go there; changes nothing
+.venv/bin/python scripts/deploy.py           # the bot is off for some seconds
+```
+
+`DEPLOY_HOST` in `.env` is the server, for example `root@example.com`. Only what is committed and pushed goes there, after all tests have passed here. The server waits until the referee has read the open plans, copies the database and changes the code. The new version has to reach Telegram within 90 seconds and stay up; otherwise the old one comes back by itself, with everything that was played meanwhile. Only if the old version cannot use the changed database does the copy come back, and the changed one stays in `data/broken-*`; delete that folder when you do not need it, because it holds data of players.
+
+The work on the server goes on when the connection is lost; its report is in `/opt/hergomesh/.update/`. Settings, the systemd unit and the Cloudflare Worker are not touched. When `pyproject.toml` has other packages, add `--packages`; packages are not taken back.
+
 ### Copies of the database
 
-The bot makes one copy a day in `backups/` (`BACKUP_DIR` in `.env`), checks that it can be read, and keeps the last 14. When a copy fails the owner gets an alarm. The copies are on the same disk as the game, so they do not help when the disk breaks: copy the folder to another place from time to time.
+The bot makes one copy a day in `backups/` (`BACKUP_DIR` in `.env`), checks that it can be read, and keeps the last 14. A copy from before each new version (`update-*.db`) goes after 14 days too. When a copy fails the owner gets an alarm. The copies are on the same disk as the game, so they do not help when the disk breaks: copy the folder to another place from time to time.
 
 To go back to a copy, stop the bot first, and move the old files away together:
 

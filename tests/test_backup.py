@@ -113,3 +113,16 @@ def test_a_failed_copy_is_an_error_for_the_owner_and_the_game_goes_on(caplog):
     assert [r.message for r in caplog.records] == ["the daily copy of the database failed"]
     town.dm(1, "/start")
     assert town.sent
+
+
+def test_copies_from_before_an_update_go_after_the_same_time(tmp_path):
+    """Players are told that a deleted account is in no copy after that many days."""
+    import os
+    Store(str(tmp_path / "city.db")).db.close()
+    folder, now = tmp_path / "copies", 1_800_000_000.0
+    folder.mkdir()
+    for name, days in (("update-old.db", backup.KEPT + 1), ("update-new.db", 2)):
+        (folder / name).write_bytes(b"x")
+        os.utime(folder / name, (now - days * 86400,) * 2)
+    backup.daily(str(tmp_path / "city.db"), folder, now)
+    assert [path.name for path in folder.glob("update-*")] == ["update-new.db"]

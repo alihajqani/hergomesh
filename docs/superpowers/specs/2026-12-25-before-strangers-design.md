@@ -60,6 +60,10 @@ some 20 KB, so requests are small and never share a connection. An answer that i
 secret, the daily limit of Cloudflare) counts as "Telegram cannot be reached": the bot waits and tries again.
 Not measured yet: the real model from that server, and how long such a server stays connected.
 
+A new version goes there with `scripts/deploy.py`. The part on the server (`deploy/update.py`) runs by itself,
+because that server drops connections. It judges a version by one thing that cannot be true by accident:
+Telegram answered it after the old one had stopped. Going back keeps the database, so no move is lost.
+
 ## Limits
 
 - The copies are on the same disk. A second place is a decision of the owner.

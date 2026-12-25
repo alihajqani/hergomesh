@@ -31,6 +31,9 @@ def daily(db_path, folder, now, kept=KEPT) -> Path | None:
         part.unlink(missing_ok=True)
     for old in sorted(folder.glob("hergomesh-????-??-??.db"))[:-kept]:
         old.unlink()
+    for old in folder.glob("update-*.db"):  # from deploy/update.py
+        if old.stat().st_mtime < now - kept * 86400:
+            old.unlink()
     return copy
 
 
