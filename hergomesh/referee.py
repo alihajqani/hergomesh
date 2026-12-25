@@ -25,6 +25,8 @@ COOL_DOWN = 300.0
 RETRY_AFTER = 1.0  # seconds before the second try after a dropped connection
 CROWDED_AFTER = (3.0, 8.0)  # seconds before the next tries after "too many requests"
 RATE_LIMIT_COOLDOWN = 30.0  # stop repeated player messages from hammering a 429 provider
+KEY_REST = 600.0  # a key that the provider does not accept is left alone this long
+KEY_ERRORS = (401, 402, 403, 429)  # about this key or its credit: another key may still work
 MAX_INLINE_RETRY = 15.0  # longer Retry-After: skip this provider and try the next lane
 # Answers about this one request. They say nothing about the health of the provider.
 REQUEST_ERRORS = (400, 403, 422, 451)
@@ -84,7 +86,7 @@ _FAIL = ("{actor} وسط کار پاش گیر کرد و همه فهمیدن.",
 class Provider:
     name: str
     url: str
-    api_key: str
+    api_key: str  # or several, separated by commas: they take turns
     model: str
     disable_thinking: bool = False
     daily_limit: int | None = None
@@ -211,6 +213,21 @@ class _Lane:
         self.latency = 14.0  # seconds, the median measured with thinking off
         self.failures = 0
         self.open_until = 0.0
+        self.keys = list(dict.fromkeys(key.strip() for key in provider.api_key.split(",") if key.strip()))
+        self.rest_until = dict.fromkeys(self.keys, 0.0)
+
+    def next_key(self, now, tried=()) -> str | None:
+        """The key whose turn it is, without those that rest; None if there is no such key."""
+        for key in self.keys:
+            if key not in tried and self.rest_until[key] <= now:
+                self.keys.remove(key)
+                self.keys.append(key)
+                return key
+        return None
+
+    def any_key(self) -> str:
+        """The key that rests the least, for when all of them do."""
+        return min(self.keys, key=self.rest_until.get)
 
     def expected_wait(self) -> float:
         ahead = self.pending - self.concurrency + 1
@@ -246,20 +263,30 @@ class Referee:
         day = time.strftime("%Y-%m-%d", time.gmtime())
         return self._usage(provider.name, day) <= provider.daily_limit
 
-    async def _send(self, provider, body, timeout):
+    async def _send(self, provider, key, body, timeout):
         return await asyncio.wait_for(
-            asyncio.to_thread(self._transport, endpoint(provider.url), provider.api_key, body, timeout),
+            asyncio.to_thread(self._transport, endpoint(provider.url), key, body, timeout),
             timeout)
 
-    async def _send_again(self, provider, body, timeout):
-        """Send a request; once more if the connection dropped, and after a pause each time the
-        provider says that it is too busy. The free service does that even with few requests."""
+    async def _send_again(self, lane, body, timeout):
+        """Send a request; at once with the next key if this one was refused, once more if the
+        connection dropped, and after a pause each time the provider says that it is too busy.
+        The free service does that even with few requests."""
+        provider, tried = lane.provider, set()
         pauses, dropped = list(self._crowded_after), False
+        key = lane.next_key(self._clock()) or lane.any_key()
         while True:
             try:
-                return await self._send(provider, body, timeout)
+                return await self._send(provider, key, body, timeout)
             except Exception as error:
-                if _dropped(error) and not dropped:
+                other = None
+                if getattr(error, "code", None) in KEY_ERRORS:
+                    tried.add(key)
+                    self._rest(lane, key, error)
+                    other = lane.next_key(self._clock(), tried)
+                if other:
+                    key, pause = other, 0
+                elif _dropped(error) and not dropped:
                     dropped, pause = True, self._retry_after
                 elif getattr(error, "code", None) == 429 and pauses:
                     fallback = pauses.pop(0)
@@ -273,6 +300,15 @@ class Referee:
                 if not self._allowed_today(provider):
                     raise
             await asyncio.sleep(pause)
+
+    def _rest(self, lane, key, error):
+        rest = KEY_REST
+        if error.code == 429:
+            rest = min(_retry_after_seconds(error) or RATE_LIMIT_COOLDOWN, COOL_DOWN)
+        lane.rest_until[key] = self._clock() + rest
+        if len(lane.keys) > 1:  # which one, never the key itself
+            log.warning("provider %s: key %s of %s was refused: %s", lane.provider.name,
+                        list(lane.rest_until).index(key) + 1, len(lane.keys), error.code)
 
     async def judge(self, plan: str, actor: str, target: str | None = None) -> Verdict:
         user = json.dumps({"player": actor, "target": target, "plan": plan}, ensure_ascii=False)
@@ -331,7 +367,7 @@ class Referee:
                     started = self._clock()
                     if started < lane.open_until:
                         continue  # it went down while this request was waiting
-                    content = await self._send_again(provider, body, timeout or self._timeout)
+                    content = await self._send_again(lane, body, timeout or self._timeout)
                 elapsed = self._clock() - started
             except ContentRefused:
                 self._note(task, user, "", started, ok=True, error="refused")

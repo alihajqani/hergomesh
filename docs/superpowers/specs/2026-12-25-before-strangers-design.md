@@ -64,6 +64,29 @@ A new version goes there with `scripts/deploy.py`. The part on the server (`depl
 because that server drops connections. It judges a version by one thing that cannot be true by accident:
 Telegram answered it after the old one had stopped. Going back keeps the database, so no move is lost.
 
+## Several keys for one model (added the same day)
+
+The free model answered 503 while a player was playing. The main model is to come from AvalAI
+(`deepseek-v4.1-flash`), whose credit is spread over several keys, so the keys of a provider take turns.
+A key that is refused (401, 402, 403) rests for ten minutes, a crowded one (429) as long as the service says,
+and the same request goes to the next key. When the service itself fails (5xx, too slow) the other keys are
+not tried: the next provider is. Not chosen: a provider for each key. The first key would always run out first.
+
+Measured from the server on 25 December, 185 requests, texts of up to 500 characters:
+
+| At once | Median | 95 of 100 within | Without a usable answer |
+|---|---|---|---|
+| 10 | 3.2 s | 5.7 s | 1 of 40 |
+| 20 | 3.1 s | 5.6 s | 0 of 40 |
+| 40 | 3.3 s | 5.5 s | 1 of 60 |
+
+The gate of `try_operations.py` passed with 10 of 10. A request cost 123 toman on average, with 82% of the
+prompt from the cache of the service; without the cache it is about 225. The two answers that could not be used
+offered a skill as a tool, for the same goal. 9 of 101 final plans had written instead of spoken Persian.
+
+The game sends only `LLM_CONCURRENCY` requests at once (3), the same number for both providers. Python on that
+server allows 6 threads, so a higher number also needs a bigger thread pool.
+
 ## Limits
 
 - The copies are on the same disk. A second place is a decision of the owner.

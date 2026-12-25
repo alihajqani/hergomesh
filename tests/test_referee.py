@@ -422,3 +422,76 @@ def test_persian_goes_to_the_model_as_it_is(monkeypatch):
     with pytest.raises(URLError):
         http_transport("https://x.example", "k", body, 5)
     assert len(sent[0]) < 10_000 and json.loads(sent[0])["messages"][0]["content"].startswith("سلام سلام")
+
+
+# --- several keys of one service take turns ---
+
+KEYS = Provider("one", "https://one.example/v1", "k1, k2,k3,k1", "m1")
+
+
+def refused(code, **headers):
+    message = Message()
+    for name, value in headers.items():
+        message[name.replace("_", "-")] = value
+    return HTTPError("u", code, "no", message, None)
+
+
+def asked(fake):
+    return [key for _, key, _ in fake.calls]
+
+
+def test_the_keys_of_a_provider_take_turns():
+    fake = Fake(k1=GOOD, k2=GOOD, k3=GOOD)
+    referee = Referee([KEYS], transport=fake)
+    for _ in range(4):
+        assert judge(referee).layer == 1
+    assert asked(fake) == ["k1", "k2", "k3", "k1"]
+
+
+@pytest.mark.parametrize("code", (401, 402, 403, 429))
+def test_a_key_that_is_refused_gives_the_same_request_to_the_next_and_rests(code):
+    fake = Fake(k1=refused(code), k2=GOOD, k3=GOOD)
+    referee = Referee([KEYS, TWO], transport=fake, clock=lambda: 0.0, crowded_after=(0, 0))
+    for _ in range(3):
+        assert judge(referee).layer == 1
+    assert asked(fake) == ["k1", "k2", "k3", "k2"]
+
+
+def test_a_key_comes_back_after_its_rest():
+    now = [0.0]
+    fake = Fake(k1=[refused(429), GOOD], k2=GOOD, k3=GOOD)
+    referee = Referee([KEYS], transport=fake, clock=lambda: now[0], crowded_after=(0, 0))
+    judge(referee)
+    judge(referee)
+    now[0] = 31.0
+    judge(referee)
+    assert asked(fake) == ["k1", "k2", "k3", "k1"]
+
+
+def test_when_every_key_is_refused_the_next_provider_answers():
+    backup = Provider("two", "https://two.example", "other", "m2")
+    fake = Fake(k1=refused(401), k2=refused(401), k3=refused(401), other=GOOD)
+    referee = Referee([KEYS, backup], transport=fake, clock=lambda: 0.0)
+    assert judge(referee).layer == 2
+    assert asked(fake) == ["k1", "k2", "k3", "other"]
+
+
+def test_a_service_that_is_down_is_not_asked_with_every_key():
+    backup = Provider("two", "https://two.example", "other", "m2")
+    fake = Fake(k1=refused(503), k2=GOOD, k3=GOOD, other=GOOD)
+    assert judge(Referee([KEYS, backup], transport=fake)).layer == 2
+    assert asked(fake) == ["k1", "other"]
+
+
+def test_asking_with_the_next_key_counts_against_the_daily_limit():
+    limited = Provider("one", "https://one.example/v1", "k1,k2,k3", "m1", daily_limit=2)
+    fake = Fake(k1=refused(401), k2=refused(401), k3=GOOD)
+    assert judge(Referee([limited], transport=fake)).layer == 3
+    assert asked(fake) == ["k1", "k2"]
+
+
+def test_no_key_is_written_to_the_log(caplog):
+    fake = Fake(k1=refused(401), k2=GOOD, k3=GOOD)
+    with caplog.at_level("INFO"):
+        judge(Referee([KEYS], transport=fake))
+    assert "key 1 of 3" in caplog.text and "k1" not in caplog.text

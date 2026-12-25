@@ -35,7 +35,7 @@ Then fill in `.env`:
 2. `OWNER_ID` is the numeric id of your own account. Send the bot `/start` once, or it cannot send you reports.
 3. For a news channel, make the bot an admin of the channel and put the channel's numeric id in `NEWS_CHANNEL_ID`.
 4. For the dare, send `@BotFather` two commands: `/setinline` with a hint such as «از کجا میای؟», and `/setinlinefeedback` with 100%. Then start the bot again. Without the first one the game has no dare and shows no key for it. Without the second one a card that nobody taps is not counted and does not close after a day. Inline mode works in every chat of everybody who knows the bot; `/setinline` also turns it off.
-5. `LLM_1_*` is the main model and `LLM_2_*` is the backup. Without a model the game still works, with ready-made texts.
+5. `LLM_1_*` is the main model and `LLM_2_*` is the backup. A `KEY` may hold several keys, separated by commas: they take turns, and `DAILY_LIMIT` counts all of them together. Without a model the game still works, with ready-made texts.
 
 ## Try the referee before launch
 
