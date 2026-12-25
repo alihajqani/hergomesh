@@ -88,12 +88,38 @@ def follow(server, log, sleep=time.sleep, clock=time.monotonic) -> str:
     return f"unknown: the server did not tell. Look at {log} there"
 
 
+def explain(error, started) -> str:
+    """What happened and what to do now. `started` is whether the server may have begun to change."""
+    program, code = error.cmd[0], getattr(error, "returncode", None)
+    if program == "git" and "fetch" in error.cmd:
+        what = "GitHub cannot be reached. Check the internet or the VPN of this computer and try again."
+    elif program in ("ssh", "scp") and code in (None, 255) or program == "scp":
+        what = "The server cannot be reached. Check the internet or the VPN of this computer and try again."
+    else:
+        said = (getattr(error, "stderr", None) or "").strip().splitlines()
+        what = f"`{program}` failed: {said[-1][:200] if said else f'exit code {code}'}"
+    if started:
+        return f"{what}\nThe update may have started, and then it goes on without this computer. See it with --check."
+    return f"{what}\nNothing was changed on the server."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     for name, text in (("check", "look only"), ("now", "do not wait for the referee"),
                        ("packages", "install the packages of pyproject.toml")):
         parser.add_argument(f"--{name}", action="store_true", help=text)
-    wish = parser.parse_args()
+    wish, progress = parser.parse_args(), {"started": False}
+    try:
+        result = deploy(wish, progress)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        failure = explain(error, progress["started"])
+    else:
+        sys.exit(result not in (None, "ok"))
+    sys.exit(failure)
+
+
+def deploy(wish, progress) -> str | None:
+    """The result that the server tells, or None after only a look."""
     host = read_env_file(ROOT / ".env").get("DEPLOY_HOST")
     if not host or host.startswith("-"):
         sys.exit("DEPLOY_HOST is not set in .env, for example root@example.com")
@@ -107,12 +133,13 @@ def main():
         there, state, *unit = server.ask(f"mkdir -p -m 700 {FOLDER}; {LOOK}" if not wish.check else LOOK).split()
         print(f"on the server: {there[:7]}, {state}\nto be put there: {git('log', '-1', '--format=%h %s')}")
         if wish.check:
-            return
+            return None
         git("archive", "--format=tar.gz", "-o", str(archive), version, *CODE)
         server.put(archive, ROOT / "deploy" / "update.py", ROOT / "deploy" / "hergomesh.service")
         number = int(time.time())
         log = f"{FOLDER}/{number}.log"
         flags = "".join(f" --{name}" for name in ("now", "packages") if getattr(wish, name))
+        progress["started"] = True
         # The name of the unit makes a second try harmless: systemd refuses it while the first one runs.
         server.ask(f"test -e {log} || systemd-run --quiet --collect --unit=hergomesh-update-{number}"
                    f" -p StandardOutput=file:{log} -p StandardError=file:{log}"
@@ -121,7 +148,7 @@ def main():
         if "other-unit" in server.ask(LOOK):
             print("deploy/hergomesh.service differs from the one on the server; it is not changed by this script")
     print(f"result: {result}")
-    sys.exit(result != "ok")
+    return result
 
 
 if __name__ == "__main__":

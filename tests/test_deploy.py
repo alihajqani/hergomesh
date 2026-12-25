@@ -61,3 +61,33 @@ def test_the_result_is_found_also_after_the_connection_was_lost():
 
 def test_everything_the_bot_needs_is_in_the_archive():
     assert {"hergomesh", "pyproject.toml", "deploy"} <= set(deploy.CODE) and ".env" not in deploy.CODE
+
+
+# ---- what the owner reads when something fails
+
+def failed(command, code, stderr=""):
+    return subprocess.CalledProcessError(code, command, stderr=stderr)
+
+
+@pytest.mark.parametrize("error, started, parts", [
+    (failed(["git", "fetch", "-q", "origin"], 128, "kex: reset\nfatal: Could not read"), False,
+     ["GitHub", "internet", "Nothing was changed"]),
+    (failed(["ssh", "-n", "root@x", "cat"], 255, "Connection reset"), False, ["server", "Nothing was changed"]),
+    (subprocess.TimeoutExpired(["scp", "a"], 90), False, ["server", "Nothing was changed"]),
+    (failed(["ssh", "-n", "root@x", "cat"], 255), True, ["server", "--check", "goes on"]),
+    (failed(["ssh", "-n", "root@x", "mkdir"], 1, "mkdir: no space"), False, ["mkdir: no space", "Nothing was changed"])])
+def test_a_failure_is_told_in_a_sentence(error, started, parts):
+    text = deploy.explain(error, started)
+    assert all(part in text for part in parts) and len(text) < 400
+    assert started == ("Nothing was changed" not in text)
+
+
+def test_the_script_ends_with_that_sentence_and_no_traceback(monkeypatch):
+    def offline(wish, progress):
+        raise failed(["git", "fetch"], 128)
+
+    monkeypatch.setattr(deploy, "deploy", offline)
+    monkeypatch.setattr(deploy.sys, "argv", ["deploy.py", "--check"])
+    with pytest.raises(SystemExit, match="GitHub") as ended:
+        deploy.main()
+    assert ended.value.__suppress_context__ or ended.value.__context__ is None
