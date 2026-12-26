@@ -44,8 +44,9 @@ def load_pictures(path=PICTURES) -> dict:
 
 class Square:
     def _square_buttons(self, card):
-        return tuple(tuple(Button(label, f"s:{card.id}:{act}", style=style) for label, act, style in row)
+        rows = tuple(tuple(Button(label, f"s:{card.id}:{act}", style=style) for label, act, style in row)
                      for row in texts.square_buttons(card))
+        return rows + self._crew_row(card)
 
     async def _to_square(self, message):
         self._square_sent.append(self.clock())

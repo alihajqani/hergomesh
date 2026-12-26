@@ -143,7 +143,7 @@ def test_a_message_goes_through_the_gateway_small_and_on_its_own_connection():
 
 def test_a_picture_goes_through_the_gateway_as_its_id():
     """The server cannot send files. Telegram knows the picture already, so its id is enough."""
-    text, photo = "کُری سر ۲ آبرو " * 60, "AgAC" + "x" * 80
+    text, photo = "کُری سر ۲ نوچه " * 60, "AgAC" + "x" * 80
 
     async def play():
         async with Gate(SENT) as gate:

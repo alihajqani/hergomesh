@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from hergomesh.game import daily
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
-from hergomesh.game.dares import CAUGHT, DAILY as HONOR_DAILY, PASSED, SEAT, SQUARE_DAILY, START as HONOR, WAYS
+from hergomesh.game.dares import CAUGHT, DAILY as DARE_DAILY, PASSED, SEAT, SQUARE_DAILY, START as CREW_START, WAYS
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
@@ -108,8 +108,8 @@ REFUSED = {
     "dare_not_yours": "این تلافیه و مال یکی دیگه‌ست. تو رأی بده!",
     "dare_vote": "تو خودت وسط دعوایی! رأی مال تماشاچی‌هاست.",
     "dare_flag": "این دعوا مال تو نیست که پرچم سفید بزنی.",
-    "square_range": "شرط از ۱ تا ۳ آبروئه. مثلاً بنویس: کُری ۲",
-    "square_poor": "آبروت به این شرط نمی‌رسه؛ باید دو برابرش رو داشته باشی. «کُری ۱» همیشه هست!",
+    "square_range": "شرط از ۱ تا ۳ نوچه‌ست. مثلاً بنویس: کُری ۲",
+    "square_poor": "نوچه‌هات به این شرط نمی‌رسن؛ باید دو برابرش رو داشته باشی. «کُری ۱» همیشه هست!",
     "crew_none": "نوچه‌ای نداری که بفرستی. تو کُری ببر تا بیان پیشت؛ شنبه هم دوباره دست‌کم ۱۰ تا داری.",
     "crew_tired": "امروز ۳ تا کار ازشون کشیدی و دیگه نا ندارن. از ۳:۳۰ صبح دوباره می‌رن.",
     "square_one": "یه کُری باز داری. اول تکلیف اون معلوم بشه.",
@@ -1609,6 +1609,7 @@ BUTTON_FLAG = "🏳 پرچم سفید"
 BUTTON_REVENGE = "🥊 تلافی"
 BUTTON_DARE_TOO = "🥊 من هم کُری می‌خونم"
 BUTTON_DARE_SEND = "🥊 یه چت انتخاب کن"
+BUTTON_CREW_WHY = "🧌 نوچه‌هام به چه دردی می‌خورن؟"
 DARE_AGAIN = "تلافی"  # the word that opens the list for a revenge
 DARE_FOR_RIVAL = "فقط برای حریف دست قبل"
 DARE_OFF = "🥊 کُری هنوز روشن نشده. یه کم دیگه بیا."
@@ -1637,12 +1638,22 @@ DARE_YOUR_TURN = ("🥊 نوبت توئه! حریفت نگهبان رو درست
                   "دکمه رو بزن، همون چت رو انتخاب کن و تلافی کن.")
 
 
+def crew_link(username):
+    return f"https://t.me/{username}?start=crew"
+
+
+def _of_crew(count):
+    """«one of the crew» or «4 of the crew», up to the half-space before the ending that says whose they are."""
+    return f"{'یکی' if count == 1 else f'{fa(count)} تا'} از نوچه\u200c"
+
+
 def dare_help(username):
-    return ("🥊 کُری، سر آبرو\n"
+    return ("🥊 کُری، سر نوچه\n"
             "یواشکی یه راه انتخاب می‌کنی: در، پنجره یا پشت‌بوم. بعد به رفیقت می‌گی از کجا میای؛ راست یا بلوف! "
             "اون هم با یه ضربه نگهبان می‌ذاره.\n"
-            f"• رد بشی، {fa(PASSED)} آبرو ازش می‌گیری. گیر بیفتی، {fa(CAUGHT)} تا ازت می‌گیره.\n"
-            f"• هر شنبه همه {fa(HONOR)} تا آبرو دارن. از یه نفر روزی بیشتر از {fa(HONOR_DAILY)} تا نمی‌شه گرفت.\n"
+            f"• رد بشی، {_of_crew(PASSED)}هاش میاد پیشت. گیر بیفتی، {_of_crew(CAUGHT)}هات می‌رن پیشش.\n"
+            f"• هر شنبه هر کی کمتر از {fa(CREW_START)} تا داره، دوباره {fa(CREW_START)} تا داره. "
+            f"از یه نفر روزی بیشتر از {fa(DARE_DAILY)} تا نمی‌شه گرفت.\n"
             "• تو گروه، بقیه رأی می‌دن که راست می‌گه یا بلوفه.\n\n"
             f"تو هر چتی بنویس @{username} و یه فاصله بزن تا لیستت باز بشه. لیست رو فقط خودت می‌بینی.")
 
@@ -1694,16 +1705,21 @@ def _dare_votes(card):
     return f"{line} " + ("حق با بیشتری‌ها بود." if (honest > bluff) == (card.claim == card.real) else "بیشتری‌ها گول خوردن!")
 
 
-def _dare_honor(card, attacker, rival):
-    points = (CAUGHT if card.state == "caught" else PASSED) * card.stake
-    winner = rival if card.state == "caught" else attacker
+def _dare_crew(card, attacker, rival):
+    """Who of the crew went where. The night guard has nobody: he only pays for the first win of a night."""
+    if card.house:
+        return f"🧌 اولین برد امشب {attacker} جلوی {SQUARE_HOUSE}: یه نوچه اومد پیشش.\n" if card.moved else ""
+    caught = card.state == "caught"
+    points = (CAUGHT if caught else PASSED) * card.stake
+    winner, loser = (rival, attacker) if caught else (attacker, rival)
     if card.moved:
-        won = f"🎖 {fa(card.moved)} آبرو رسید به {winner}."
-    elif card.crew[0 if card.state == "caught" else 1] == 0:
-        won = "🎖 بازنده دیگه آبرویی نداشت که بره!"
+        won = f"🧌 {_of_crew(card.moved)}های {loser} {'رفت' if card.moved == 1 else 'رفتن'} پیش {winner}."
+    elif card.crew[0 if caught else 1] == 0:
+        won = f"🧌 {loser} دیگه نوچه‌ای نداشت که بره!"
     else:
-        won = f"🎖 از یه نفر روزی بیشتر از {fa(SQUARE_DAILY if card.square else HONOR_DAILY)} آبرو نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
-    return f"{won} الان {attacker} {fa(card.crew[0])} تا داره و {rival} {fa(card.crew[1])} تا."
+        most = fa(SQUARE_DAILY if card.square else DARE_DAILY)
+        won = f"🧌 از یه نفر روزی بیشتر از {most} تا نوچه نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
+    return f"{won} الان {attacker} {fa(card.crew[0])} تا داره و {rival} {fa(card.crew[1])} تا.\n"
 
 
 def _dare_score(card, attacker, rival):
@@ -1718,7 +1734,7 @@ def dare(card):
         return DARE_FLAGGED.format(dare_name(card.flagged))
     if card.state in ("passed", "caught"):
         parts = [_dare_tale(card, attacker, rival), _dare_votes(card),
-                 f"{_dare_honor(card, attacker, rival)}\n{_dare_score(card, attacker, rival)}",
+                 f"{_dare_crew(card, attacker, rival)}{_dare_score(card, attacker, rival)}",
                  DARE_FLAGGED.format(dare_name(card.flagged)) if card.flagged is not None else ""]
         return "\n\n".join(part for part in parts if part)
     lines = [f"🥊 {attacker} چشمش به قلکته و کُری می‌خونه:\n«{DARE_LINES[card.claim][card.line % len(DARE_LINES[card.claim])]}»"]
@@ -1785,7 +1801,9 @@ SQUARE_RULES = """🥊 این‌جا میدونه؛ جای کل‌کل کل شه
 
 هر شب از ۲۱:۱۵ تا ۲۱:۴۵ بازه. بقیه‌ی روز این‌جا کسی نمی‌تونه بنویسه.
 
-بنویس «کُری» یا «کُری ۲». عددش شرطه: ۱ تا ۳ آبرو. بعد یواشکی می‌گی از کجا میای، راست یا بلوف، و یکی باید بگیردت.
+بنویس «کُری» یا «کُری ۲». عددش شرطه: ۱ تا ۳ نوچه. بعد یواشکی می‌گی از کجا میای، راست یا بلوف، و یکی باید بگیردت.
+
+نوچه تو بات به درد می‌خوره: می‌ره جات زندان یا برات شناسایی می‌کنه.
 
 حریف پیدا نشد؟ نگهبان شب می‌شینه.
 
@@ -1795,7 +1813,7 @@ SQUARE_OPENED = """🥊 میدون بازه، تا ۲۱:۴۵!
 بنویس «کُری ۲» یا دکمه رو بزن. کی جرئت داره؟"""
 SQUARE_STUCK = "میدون باز یا بسته نمی‌شه. نگاه کن بات تو گروه ادمین باشه و اجازه‌ی محدود کردن اعضا رو داشته باشه."
 SQUARE_LOST = "بات رو از میدون برداشتن. دوباره ادمینش کن، یا SQUARE_CHAT_ID رو تو .env خالی کن."
-SQUARE_ALONE = "🌙 کسی ننشست، نگهبان شب جاش وایساد. (نگهبان شب رباته و آبرو جابه‌جا نمی‌کنه.)"
+SQUARE_ALONE = "🌙 کسی ننشست، نگهبان شب جاش وایساد. (نگهبان شب رباته؛ فقط اولین برد هر شبت جلوش یه نوچه داره.)"
 
 
 def square_moved(chat_id):
@@ -1832,14 +1850,13 @@ def square_card(card):
         return f"🥊 {attacker} پشیمون شد و رفت."
     if card.state == "peace":
         return DARE_FLAGGED.format(dare_name(card.flagged))
-    title = f"🥊 کُری سر {fa(card.stake)} آبرو"
+    title = f"🥊 کُری سر {fa(card.stake)} نوچه"
     if card.state == "picking":
         return (f"{title}\n\n{attacker}، از کجا میای؟ راست می‌گی یا بلوف؟\n"
                 "فقط خودت می‌فهمی کدوم رو زدی.")
     if card.state in ("passed", "caught"):
-        score = _dare_score(card, attacker, rival)
         parts = [title, SQUARE_ALONE if card.house else "", _dare_tale(card, attacker, rival), _dare_votes(card),
-                 score if card.house else f"{_dare_honor(card, attacker, rival)}\n{score}",
+                 f"{_dare_crew(card, attacker, rival)}{_dare_score(card, attacker, rival)}",
                  DARE_FLAGGED.format(dare_name(card.flagged)) if card.flagged is not None else ""]
         return "\n\n".join(part for part in parts if part)
     lines = DARE_LINES[card.claim]
@@ -1853,9 +1870,9 @@ def square_card(card):
     wins, pays = fa(PASSED * card.stake), fa(CAUGHT * card.stake)
     if card.targeted:
         parts.append(f"این تلافیه و فقط {rival} می‌تونه نگهبان بذاره.\n"
-                     f"رد بشه، {attacker} {wins} تا می‌گیره. گیر بیفته، {rival} {pays} تا.")
+                     f"رد بشه، {attacker} {wins} تا نوچه می‌گیره. گیر بیفته، {rival} {pays} تا.")
     else:
-        parts.append(f"رد بشه، {attacker} {wins} تا می‌گیره. بگیریش، تو {pays} تا.\nنگهبان رو کجا می‌ذاری؟")
+        parts.append(f"رد بشه، {attacker} {wins} تا نوچه می‌گیره. بگیریش، تو {pays} تا.\nنگهبان رو کجا می‌ذاری؟")
     parts.append(f"تا {fa(SEAT)} ثانیه کسی ننشینه، 🌙 {SQUARE_HOUSE} می‌شینه. بقیه هم رأی بدین!")
     return "\n\n".join(parts)
 

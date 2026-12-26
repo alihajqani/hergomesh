@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -56,7 +57,7 @@ class Plaza(Street):
         return self.posts()[-1]
 
     def data(self, act):
-        [data] = [b.data for row in self.card().buttons for b in row if b.data.split(":")[2] == act]
+        [data] = [b.data for row in self.card().buttons for b in row if b.data and b.data.split(":")[2] == act]
         return data
 
     def row(self, number=None):
@@ -109,15 +110,15 @@ def test_a_round_from_the_word_to_the_result_is_one_message():
     place.tick(after=30)
     new, *edits = place.posts()
     assert new.message_id is None and len(edits) == 3 and {m.message_id for m in edits} == {1} and new.chat_id == SQUARE
-    assert "سارا گرفتش" in edits[-1].text.replace("\u2068", "").replace("\u2069", "") and "۴ آبرو" in edits[-1].text
-    assert place.labels() == [words.BUTTON_REVENGE, words.BUTTON_FLAG]
+    assert "سارا گرفتش" in edits[-1].text.replace("\u2068", "").replace("\u2069", "") and "۴ تا از نوچه‌های" in edits[-1].text
+    assert place.labels() == [words.BUTTON_REVENGE, words.BUTTON_FLAG, words.BUTTON_CREW_WHY]
 
 
 def test_the_empty_seat_says_who_wins_how_much():
     place = Plaza()
     place.open(NIMA, "کُری ۲", "p4")
     text = place.card().text
-    assert "سر ۲ آبرو" in text and "جای تو" in text and "نیما" in text and "۲ تا می‌گیره" in text and "تو ۴ تا" in text
+    assert "سر ۲ نوچه" in text and "جای تو" in text and "نیما" in text and "۲ تا نوچه می‌گیره" in text and "تو ۴ تا" in text
     assert any(line in text for line in words.DARE_LINES["roof"])
 
 
@@ -142,8 +143,9 @@ def test_alone_there_is_a_result_after_90_seconds():
     assert place.tick(after=87) == [] or "نگهبان شب رباته" not in place.card().text
     place.tick(after=3)
     text = place.card().text
-    assert words.SQUARE_HOUSE in text and "رباته" in text and "آبرو رسید" not in text and "حساب دونفره" in text
-    assert place.labels() == [words.BUTTON_SQUARE_NEW] and place.crew(NIMA) == 10 + (place.row()["state"] == "passed")
+    assert words.SQUARE_HOUSE in text and "رباته" in text and "حساب دونفره" in text
+    assert place.labels() == [words.BUTTON_SQUARE_NEW, words.BUTTON_CREW_WHY]
+    assert place.crew(NIMA) == 10 + (place.row()["state"] == "passed")
 
 
 @pytest.mark.parametrize("pick", ["p0", "p1", "p2", "p3", "p4", "p5"])
@@ -899,8 +901,8 @@ def test_a_finished_dare_elsewhere_shows_the_way_in():
     place = Plaza(square_link="https://t.me/+abc")
     card = place.send(NIMA, chat_type="private")
     place.press(SARA, card, "g2")
-    last = place.shown(card).buttons[-1]
-    assert [(b.text, b.url) for b in last] == [(words.BUTTON_SQUARE_COME, "https://t.me/+abc")]
+    way_in = place.shown(card).buttons[-2]
+    assert [(b.text, b.url) for b in way_in] == [(words.BUTTON_SQUARE_COME, "https://t.me/+abc")]
 
 
 def test_an_open_dare_does_not_show_it_and_without_the_link_nobody_does():
@@ -910,4 +912,93 @@ def test_an_open_dare_does_not_show_it_and_without_the_link_nobody_does():
     place = Plaza()
     card = place.send(NIMA, chat_type="private")
     place.press(SARA, card, "g2")
-    assert not any(b.url for row in place.shown(card).buttons for b in row)
+    assert words.BUTTON_SQUARE_COME not in [b.text for row in place.shown(card).buttons for b in row]
+
+
+# ---- the crew on the cards
+
+def plain(text):
+    return text.replace("\u2068", "").replace("\u2069", "")
+
+
+def finished(state="caught", **values):
+    return dares.Card(**{**dict(
+        id=1, state=state, attacker="نیما", rival="سارا", claim="roof", real="window", guard="window", line=0, crowd=True,
+        targeted=False, votes=(0, 0), past=(0, 0), score=(0, 4), flagged=None, version=1, stake=2, square=True), **values})
+
+
+@pytest.mark.parametrize("show, square", [(words.square_card, True), (words.dare, False)])
+@pytest.mark.parametrize("values, line", [
+    (dict(moved=4, crew=(6, 14)), "🧌 ۴ تا از نوچه‌های نیما رفتن پیش سارا. الان نیما ۶ تا داره و سارا ۱۴ تا."),
+    (dict(moved=1, crew=(9, 11)), "🧌 یکی از نوچه‌های نیما رفت پیش سارا. الان نیما ۹ تا داره و سارا ۱۱ تا."),
+    (dict(moved=0, crew=(0, 14)), "🧌 نیما دیگه نوچه‌ای نداشت که بره! الان نیما ۰ تا داره و سارا ۱۴ تا."),
+    (dict(state="passed", guard="door", moved=2, crew=(12, 8)),
+     "🧌 ۲ تا از نوچه‌های سارا رفتن پیش نیما. الان نیما ۱۲ تا داره و سارا ۸ تا."),
+    (dict(state="passed", guard="door", moved=0, crew=(12, 0)),
+     "🧌 سارا دیگه نوچه‌ای نداشت که بره! الان نیما ۱۲ تا داره و سارا ۰ تا."),
+])
+def test_the_result_says_whose_crew_went_where(show, square, values, line):
+    assert line in plain(show(finished(**{**values, "square": square})))
+
+
+@pytest.mark.parametrize("square, most", [(True, "۶"), (False, "۳")])
+def test_the_limit_of_a_day_is_told(square, most):
+    card = finished(moved=0, crew=(4, 16), square=square)
+    text = plain((words.square_card if square else words.dare)(card))
+    assert f"🧌 از یه نفر روزی بیشتر از {most} تا نوچه نمی‌شه گرفت، پس فقط حساب دونفره ۴ تا جلو رفت." in text
+
+
+def test_no_text_of_a_dare_speaks_of_honor_any_more():
+    assert "آبرو" not in Path(words.__file__).read_text(encoding="utf-8")
+
+
+def alone(place, stands):
+    """A round against the night guard. The author really comes over the roof."""
+    dares.square.guess, before = (lambda *_: stands), dares.square.guess
+    try:
+        place.open(NIMA, pick="p4")
+        place.tick(after=90)
+    finally:
+        dares.square.guess = before
+    return plain(place.card().text)
+
+
+def test_the_first_win_of_the_night_is_told():
+    place, told = Plaza(), "🧌 اولین برد امشب نیما جلوی نگهبان شب: یه نوچه اومد پیشش."
+    assert "🧌" not in alone(place, "roof")  # caught: it costs nothing, so there is nothing to tell
+    assert told in alone(place, "door") and place.crew(NIMA) == 11
+    assert "🧌" not in alone(place, "door") and place.crew(NIMA) == 11
+
+
+@pytest.mark.parametrize("play", ["rival", "alone", "flag"])
+def test_every_result_in_the_square_shows_what_a_crew_is_good_for(play):
+    place = Plaza()
+    place.open(NIMA)
+    if play == "alone":
+        place.tick(after=90)
+    else:
+        place.push(SARA, place.right())
+        place.tick(after=30)
+        if play == "flag":
+            place.push(SARA, "f")
+    assert place.row()["state"] in ("passed", "caught")
+    assert [b.url for b in place.card().buttons[-1]] == ["https://t.me/testbot?start=crew"]
+
+
+def test_a_card_of_the_square_without_a_result_does_not_show_it():
+    place = Plaza()
+    place.say(NIMA, "کُری")
+    seen = place.labels()
+    place.push(NIMA, "p0")
+    seen += place.labels()
+    place.push(SARA, "g0")
+    seen += place.labels()
+    place.say(BABAK, "کُری")
+    place.push(BABAK, "p0")
+    place.push(BABAK, "x")
+    assert place.row()["state"] == "cancelled"
+    assert words.BUTTON_CREW_WHY not in seen + place.labels()
+
+
+def test_the_rules_say_what_a_crew_is_for():
+    assert "۱ تا ۳ نوچه" in words.SQUARE_RULES and "زندان" in words.SQUARE_RULES and "شناسایی" in words.SQUARE_RULES

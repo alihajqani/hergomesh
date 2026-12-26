@@ -167,4 +167,4 @@ def test_a_round_survives_a_restart_after_each_step(tmp_path):
     store.run("UPDATE dares SET ends_at=ends_at-60")  # a minute later
     store.db.close()
     [result] = live(None, EditMessageText)
-    assert result.inline_message_id == "card1" and "آبرو" in result.text and "حساب دونفره" in result.text
+    assert result.inline_message_id == "card1" and "نوچه" in result.text and "حساب دونفره" in result.text

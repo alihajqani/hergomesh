@@ -66,9 +66,15 @@ class Dares:
                      Button(texts.dare_vote_label(False, card.votes[1]), f"{key}:v0"))
             return (*((guards,) if card.state == "open" else ()), *((votes,) if card.crowd else ()), flag)
         come = ((Button(texts.BUTTON_SQUARE_COME, url=self.square_link),),) if self.square_link else ()
+        why = self._crew_row(card)
         if card.state in ("passed", "caught") and card.flagged is None:
-            return (Button(texts.BUTTON_REVENGE, query_here=f"{texts.DARE_AGAIN} {card.id}"),), flag, *come
-        return (Button(texts.BUTTON_DARE_TOO, query_here=""),), *come
+            return (Button(texts.BUTTON_REVENGE, query_here=f"{texts.DARE_AGAIN} {card.id}"),), flag, *come, *why
+        return (Button(texts.BUTTON_DARE_TOO, query_here=""),), *come, *why
+
+    def _crew_row(self, card):
+        """Under every result: what was won is of use in the private chat, also for who does not play in the city yet."""
+        over = card.state in ("passed", "caught")
+        return ((Button(texts.BUTTON_CREW_WHY, url=texts.crew_link(self.bot_username)),),) if over else ()
 
     def dare_sent(self, tg_id, inline_id, row_id):
         """Telegram tells which row was tapped, when inline feedback is on."""

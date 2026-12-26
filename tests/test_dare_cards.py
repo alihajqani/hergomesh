@@ -135,7 +135,7 @@ def test_a_round_in_a_chat_of_two():
     assert words.DARE_WAYS["window"] in popup
     text = street.shown(card).text
     assert "نیما" in text and "سارا" in text and words.DARE_WAYS["window"] in text
-    assert labels(street.shown(card)) == [words.BUTTON_REVENGE, words.BUTTON_FLAG]
+    assert labels(street.shown(card)) == [words.BUTTON_REVENGE, words.BUTTON_FLAG, words.BUTTON_CREW_WHY]
     assert (street.crew(NIMA), street.crew(SARA)) == (11, 9)
 
 
@@ -223,6 +223,42 @@ def test_after_a_day_the_card_says_that_nobody_dared():
     assert labels(street.shown(card)) == [words.BUTTON_DARE_TOO]
 
 
+# ---- what a crew is good for
+
+def links(message):
+    return [button.url for button in message.buttons[-1]]
+
+
+@pytest.mark.parametrize("guard", ["g0", "g1", "g2"])
+@pytest.mark.parametrize("flag", [False, True])
+def test_every_finished_card_shows_what_a_crew_is_good_for(guard, flag):
+    street = Street()
+    card = street.send(NIMA, chat_type="private")
+    street.press(SARA, card, guard)
+    if flag:
+        street.press(SARA, card, "f")
+    assert street.dare(card)["state"] in ("passed", "caught")
+    assert links(street.shown(card)) == ["https://t.me/testbot?start=crew"]
+
+
+def test_a_card_without_a_result_does_not_show_it():
+    street = Street()
+    [row, *_] = street.offer(NIMA).rows
+    guarded, peace, expired = (street.send(NIMA) for _ in range(3))
+    street.press(SARA, guarded, "g0")
+    street.press(NIMA, peace, "f")
+    shown = [row, street.shown(guarded), street.shown(peace)]
+    street.tick(after=DAY)
+    shown.append(street.shown(expired))
+    assert [street.dare(card)["state"] for card in (peace, expired)] == ["peace", "expired"]
+    assert words.BUTTON_CREW_WHY not in sum(map(labels, shown), [])
+
+
+def test_the_help_tells_what_is_at_stake():
+    text = words.dare_help("testbot")
+    assert "سر نوچه" in text and "یکی از نوچه‌هاش میاد پیشت" in text and "۲ تا از نوچه‌هات می‌رن پیشش" in text
+
+
 # ---- the revenge and the flag
 
 def test_a_revenge_starts_from_the_card_and_waits_for_the_same_rival():
@@ -259,7 +295,8 @@ def test_the_white_flag_ends_the_quarrel():
     query = street.again(card)
     assert street.press(NIMA, card, "f") == words.DARE_FLAG_UP
     shown = street.shown(card)
-    assert words.DARE_FLAGGED.format(words.dare_name("نیما")) in shown.text and labels(shown) == [words.BUTTON_DARE_TOO]
+    assert words.DARE_FLAGGED.format(words.dare_name("نیما")) in shown.text
+    assert labels(shown) == [words.BUTTON_DARE_TOO, words.BUTTON_CREW_WHY]
     assert words.DARE_FOR_RIVAL not in street.offer(SARA, query).rows[0].hint
     assert street.press(BABAK, card, "f") == words.REFUSED["dare_flag"]
 
