@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramRetryAfter
 from aiohttp import web
 
 from hergomesh.bot import telegram
-from hergomesh.bot.messages import Button
+from hergomesh.bot.messages import Button, Post
 from hergomesh.config import load_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,6 +139,22 @@ def test_a_message_goes_through_the_gateway_small_and_on_its_own_connection():
     assert form["text"] == text and json.loads(form["reply_markup"])["inline_keyboard"][0][0]["text"] == "یه کار دیگه"
     assert int(headers["content-length"]) < 1.2 * len(text.encode())  # a server in Iran loses connections that send much
     assert len(gate.ports) == 3
+
+
+def test_a_picture_goes_through_the_gateway_as_its_id():
+    """The server cannot send files. Telegram knows the picture already, so its id is enough."""
+    text, photo = "کُری سر ۲ آبرو " * 60, "AgAC" + "x" * 80
+
+    async def play():
+        async with Gate(SENT) as gate:
+            out = telegram.Outbox(gate.bot)
+            return await out(Post(-5, None, text, picture=photo)), await out(Post(-5, 7, text, picture=photo)), gate.seen
+
+    sent, edited, [new, edit] = asyncio.run(play())
+    assert (sent, edited) == (7, 7) and new[2]["photo"] == photo and new[2]["caption"] == text
+    media = json.loads(edit[2]["media"])
+    assert edit[0] == "/bot42:TOKEN/editMessageMedia" and (media["media"], media["caption"]) == (photo, text)
+    assert all(int(headers["content-length"]) < 5000 for _, headers, _ in (new, edit))
 
 
 @pytest.mark.parametrize("answer", [

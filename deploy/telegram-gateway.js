@@ -2,8 +2,8 @@
 // Not a public proxy: it needs the secret, and passes only the calls of this bot. Set GATEWAY_SECRET as a
 // Secret of the Worker, and keep Workers Logs off: the address of a request contains the bot's token.
 const METHODS = new Set([
-  "answerCallbackQuery", "answerInlineQuery", "editMessageText", "getChatMember", "getMe", "getUpdates",
-  "sendDice", "sendMessage", "setChatMenuButton", "setMyCommands",
+  "answerCallbackQuery", "answerInlineQuery", "editMessageMedia", "editMessageText", "getChatMember", "getMe",
+  "getUpdates", "sendDice", "sendMessage", "sendPhoto", "setChatMenuButton", "setChatPermissions", "setMyCommands",
 ]);
 const CALL = /^\/bot[\w:-]+\/(\w+)$/;
 

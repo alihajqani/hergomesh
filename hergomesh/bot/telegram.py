@@ -18,9 +18,10 @@ from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetwork
                                 TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import GetUpdates
 from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
-                           BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated,
+                           BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated, ChatPermissions,
                            ChosenInlineResult, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery,
-                           InlineQueryResultArticle, InlineQueryResultsButton, InputTextMessageContent, KeyboardButton,
+                           InlineQueryResultArticle, InlineQueryResultsButton, InputMediaPhoto,
+                           InputTextMessageContent, KeyboardButton,
                            MenuButtonDefault, MenuButtonWebApp, Message, ReplyKeyboardMarkup,
                            WebAppInfo)
 from aiohttp import ClientSession, FormData, TCPConnector
@@ -28,7 +29,7 @@ from aiohttp import ClientSession, FormData, TCPConnector
 from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
-from hergomesh.bot.messages import Card, Edit, Popup, Roll, Send
+from hergomesh.bot.messages import Card, Doors, Edit, Popup, Post, Roll, Send
 from hergomesh.link import Link
 from hergomesh.referee import Referee
 from hergomesh.store import Store
@@ -47,6 +48,11 @@ FINISH_PLANS = 30  # seconds that running plans get when the bot stops
 FINISH_TICKS = 10
 GATEWAY_SECONDS = 20  # a request through the gateway that takes longer is stuck
 GROUPS = {"group", "supergroup"}
+PERMISSIONS = ("can_send_messages", "can_send_audios", "can_send_documents", "can_send_photos", "can_send_videos",
+               "can_send_video_notes", "can_send_voice_notes", "can_send_polls", "can_send_other_messages",
+               "can_add_web_page_previews", "can_react_to_messages", "can_change_info", "can_invite_users",
+               "can_pin_messages", "can_manage_topics")
+OPEN_DOOR = {"can_send_messages", "can_react_to_messages"}  # text only, so that nobody floods half an hour with files
 SAME = "message is not modified"  # how Telegram refuses an edit that changes nothing
 NO_ANSWER = (TelegramNetworkError, TelegramServerError, ClientDecodeError)
 
@@ -56,7 +62,7 @@ def markup(rows):
         return None
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=b.text, callback_data=b.data, url=b.url, switch_inline_query=b.query,
-                              switch_inline_query_current_chat=b.query_here) for b in row]
+                              switch_inline_query_current_chat=b.query_here, style=b.style) for b in row]
         for row in rows])
 
 
@@ -108,8 +114,8 @@ class Outbox:
             except NO_ANSWER as outage:
                 error, wait = outage, pause
             except AiogramError as refusal:
-                if isinstance(message, Card) and SAME in str(refusal):
-                    return True
+                if isinstance(message, (Card, Post)) and SAME in str(refusal):
+                    return True if isinstance(message, Card) else message.message_id
                 error, pause = refusal, None
             if pause is None:
                 log.warning("a message was not delivered: %s", error)
@@ -132,6 +138,22 @@ class Outbox:
             below = keyboard(message.keys) if message.keys else markup(message.buttons)
             sent = await self.bot.send_message(message.chat_id, message.text, reply_markup=below)
             return sent.message_id
+        if isinstance(message, Doors):
+            allowed = OPEN_DOOR if message.open else ()
+            await self.bot.set_chat_permissions(
+                message.chat_id, ChatPermissions(**{name: name in allowed for name in PERMISSIONS}),
+                use_independent_chat_permissions=True)
+            return True
+        if isinstance(message, Post) and message.message_id is None:
+            below = markup(message.buttons)
+            sent = await (self.bot.send_photo(message.chat_id, message.picture, caption=message.text, reply_markup=below)
+                          if message.picture else self.bot.send_message(message.chat_id, message.text, reply_markup=below))
+            return sent.message_id
+        if isinstance(message, Post) and message.picture:
+            await self.bot.edit_message_media(InputMediaPhoto(media=message.picture, caption=message.text),
+                                              chat_id=message.chat_id, message_id=message.message_id,
+                                              reply_markup=markup(message.buttons))
+            return message.message_id
         if isinstance(message, Card):
             return await self.bot.edit_message_text(text=message.text, inline_message_id=message.inline_id,
                                                     reply_markup=markup(message.buttons))

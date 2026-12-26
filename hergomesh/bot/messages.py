@@ -10,6 +10,7 @@ class Button:
     url: str | None = None
     query: str | None = None  # choose a chat and open the inline list there with this text
     query_here: str | None = None  # the same, in this chat
+    style: str | None = None  # its color: "primary", "success" or "danger"
 
 
 @dataclass
@@ -37,6 +38,24 @@ class Card:
     text: str
     buttons: tuple = ()
     note: str = ""  # the same without names, for the journal
+
+
+@dataclass
+class Post:
+    """A card in the square. Without a message number it is new, with one it replaces that message."""
+    chat_id: int
+    message_id: int | None
+    text: str
+    buttons: tuple = ()
+    picture: str | None = None  # the id of a file that Telegram has; the text is its caption
+    note: str = ""  # the same without names, for the journal
+
+
+@dataclass
+class Doors:
+    """Let everybody write in a group, or nobody."""
+    chat_id: int
+    open: bool
 
 
 @dataclass

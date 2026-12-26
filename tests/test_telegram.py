@@ -19,8 +19,9 @@ from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramConflictError,
                                 TelegramNetworkError, TelegramRetryAfter, TelegramServerError,
                                 TelegramUnauthorizedError)
-from aiogram.methods import (AnswerCallbackQuery, AnswerInlineQuery, EditMessageText, GetChatMember, GetMe,
-                             GetUpdates, SendDice, SendMessage, SetChatMenuButton, SetMyCommands)
+from aiogram.methods import (AnswerCallbackQuery, AnswerInlineQuery, EditMessageMedia, EditMessageText, GetChatMember, GetMe,
+                             GetUpdates, SendDice, SendMessage, SendPhoto, SetChatMenuButton, SetChatPermissions,
+                             SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
 
 from fakes import Dice, FakeReferee
@@ -79,13 +80,13 @@ class FakeTelegram(BaseSession):
             raise self.start_failures.pop(0)
         if isinstance(method, GetMe):
             return User(**ME)
-        if isinstance(method, (SendMessage, EditMessageText)) and self.failures:
+        if isinstance(method, (SendMessage, EditMessageText, SendPhoto, EditMessageMedia, SetChatPermissions)) and self.failures:
             raise self.failures.pop(0)
         if isinstance(method, AnswerCallbackQuery) and self.answer_failure:
             raise self.answer_failure
         if isinstance(method, AnswerInlineQuery) and self.inline_failure:
             raise self.inline_failure
-        if isinstance(method, SendMessage):
+        if isinstance(method, (SendMessage, SendPhoto)):
             return Message(message_id=len(self.requests), date=SENT_AT,
                            chat=Chat(id=method.chat_id, type="private"))
         if isinstance(method, SendDice):

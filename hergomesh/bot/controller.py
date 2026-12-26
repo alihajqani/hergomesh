@@ -18,7 +18,7 @@ from hergomesh.bot.detective import Detective
 from hergomesh.bot.duty import Duty
 from hergomesh.bot.fight import Fights
 from hergomesh.bot.goodbye import Goodbye
-from hergomesh.bot.messages import Button, Card, Edit, Popup, Roll, Send, Tap
+from hergomesh.bot.messages import Button, Card, Doors, Edit, Popup, Post, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
 from hergomesh.bot.today import Today
 from hergomesh.game import body, city, court, dares, fights, freetext, heist, leave, missions, officer, offices, opening, operations, plans, whodunit, world
@@ -162,8 +162,11 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Goodbye):
         return send
 
     def _note(self, message, result):
-        if isinstance(message, Card):  # its text has Telegram names
-            self.journal.write("edit", message.note, actor=texts.KEY_DARE, **({"failed": True} if result is None else {}))
+        if isinstance(message, (Card, Post, Doors)):  # the text of a card has Telegram names
+            note = texts.DOORS[message.open] if isinstance(message, Doors) else message.note
+            new = isinstance(message, Post) and message.message_id is None
+            self.journal.write("bot" if new else "edit", note, actor=texts.KEY_DARE,
+                               **({"failed": True} if result is None else {}))
             return
         actor = self._who(message.chat_id)
         if isinstance(message, Roll):

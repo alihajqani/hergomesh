@@ -1737,6 +1737,11 @@ def dare_note(card):
         "expired": f"کارت کُری {fa(card.id)}: یه شبانه‌روز گذشت و کسی نگهبان نذاشت"}[card.state]
 
 
+# ---- the square
+
+DOORS = {True: "میدون باز شد", False: "میدون بسته شد"}
+
+
 # ---- what we know about a player, and leaving
 
 BUTTON_LEAVE = "🗑 حذف حسابم"
