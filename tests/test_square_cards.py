@@ -146,6 +146,16 @@ def test_alone_there_is_a_result_after_90_seconds():
     assert place.labels() == [words.BUTTON_SQUARE_NEW] and place.honor(NIMA) == 10
 
 
+@pytest.mark.parametrize("pick", ["p0", "p1", "p2", "p3", "p4", "p5"])
+@pytest.mark.parametrize("stands", dares.WAYS)
+def test_the_night_guard_is_called_by_his_name_once(monkeypatch, pick, stands):
+    monkeypatch.setattr(dares.square, "guess", lambda *_: stands)
+    place = Plaza()
+    place.open(NIMA, pick=pick)
+    place.tick(after=90)
+    assert words.SQUARE_HOUSE in place.card().text and f"نگهبان {words.SQUARE_HOUSE}" not in place.card().text
+
+
 def test_others_cannot_tap_the_secret_buttons():
     place = Plaza()
     place.say(NIMA, "کُری")

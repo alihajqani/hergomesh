@@ -1676,7 +1676,8 @@ def _dare_tale(card, attacker, rival):
         why = "بلوفش گرفت!"
     else:
         why = "بلوفش لو رفت، ولی نگهبان جای اشتباهی بود."
-    return f"💰 {attacker} رد شد!\nنگهبان {rival} {stood} بود و {attacker} از {came} اومد. {why}"
+    guard = rival if card.house else f"نگهبان {rival}"  # the night guard is one himself
+    return f"💰 {attacker} رد شد!\n{guard} {stood} بود و {attacker} از {came} اومد. {why}"
 
 
 def _dare_votes(card):
