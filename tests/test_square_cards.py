@@ -1002,3 +1002,17 @@ def test_a_card_of_the_square_without_a_result_does_not_show_it():
 
 def test_the_rules_say_what_a_crew_is_for():
     assert "۱ تا ۳ نوچه" in words.SQUARE_RULES and "زندان" in words.SQUARE_RULES and "شناسایی" in words.SQUARE_RULES
+
+
+@pytest.mark.parametrize("stake", ["۱", "۳"])
+def test_an_open_card_says_that_the_night_guard_plays_for_less(stake):
+    place = Plaza()
+    place.open(NIMA, f"کُری {stake}")
+    told = "جلوی اون باخت چیزی کم نمی‌کنه و فقط اولین برد هر شب یه نوچه داره"
+    assert told in place.card().text
+    place.push(SARA, place.right())
+    assert told not in place.card().text  # somebody sat down
+    place.tick(after=30)
+    place.push(NIMA, "r")
+    place.push(NIMA, "p0")
+    assert told in place.card().text and "تلافیه" in place.card().text  # he sits down for a revenge too

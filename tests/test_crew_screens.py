@@ -234,3 +234,29 @@ def test_the_owner_sees_what_the_crew_does():
 
 def test_the_player_hears_that_the_crew_is_kept_and_deleted():
     assert "نوچه‌هات" in words.PRIVACY and "نوچه‌هات" in words.leave_ask(7, False)
+
+
+def test_a_job_that_only_the_crew_worked_on_has_begun():
+    town = town_with()
+    assert stats.report(town.store, town.now)["jobs"] == (0, 0)  # only looked
+    tap(town, scout(town))
+    assert stats.report(town.store, town.now)["jobs"] == (1, 0)
+
+
+# ---- words that are true in every state
+
+def test_the_refusal_in_jail_names_the_way_out_with_the_crew():
+    assert "نوچه" in words.REFUSED["jail"] and len(words.REFUSED["jail"]) <= 200
+
+
+@pytest.mark.parametrize("have, line", [(10, "۹ تا نوچه مونده."), (1, "دیگه نوچه‌ای نمونده.")])
+@pytest.mark.parametrize("work", ["jail", "scout"])
+def test_a_job_of_the_crew_says_how_many_are_left(have, line, work):
+    town = town_with()
+    lose(town, ME, 10 - have)
+    if work == "jail":
+        town.store.run("UPDATE players SET jail_until=?", town.now + 900)
+        tap(town, "crewfree")
+    else:
+        tap(town, scout(town))
+    assert line in town.sent[-1].text and "۰ تا نوچه" not in town.sent[-1].text

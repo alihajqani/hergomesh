@@ -52,7 +52,7 @@ def look(store, player_id, job_id, known, now) -> operations.Lead:
         raise Refused("crew_gone")
     with store.tx():
         _send(store, player_id, "look", now)
-        return operations.overhear(store, player_id, now)
+        return operations.overhear(store, player_id, now, sent=True)
 
 
 def may_look(store, player_id, now) -> bool:

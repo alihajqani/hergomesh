@@ -447,8 +447,9 @@ def _door(store, job, marks) -> Lead | None:
     return _as_lead(job, finding)
 
 
-def overhear(store, player_id, now) -> Lead:
-    """What a scout would find next, without a scout; also for a player in jail."""
+def overhear(store, player_id, now, sent=False) -> Lead:
+    """What a scout would find next, without a scout; also for a player in jail. When the player `sent` somebody
+    to find it, it is a step in the job, and not only talk."""
     job = current(store, player_id, now)
     if not job:
         raise Refused("no_job")
@@ -458,6 +459,7 @@ def overhear(store, player_id, now) -> Lead:
     if not finding:
         raise Refused("nothing_left")
     _learn(job, finding)
+    job.steps += sent
     job.ends_at = now + JOB_SECONDS
     _save(store, job)
     return _as_lead(job, finding)
