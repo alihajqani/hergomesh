@@ -1742,9 +1742,12 @@ def dare_popup(card):
 
 
 def dare_act(dare_id, act):
-    """What somebody tapped, for the journal."""
-    what = {"f": "پرچم سفید", "v1": "رأی: راست می‌گه", "v0": "رأی: بلوفه"}.get(act)
-    return f"کُری {fa(dare_id)}، {what or 'نگهبان ' + tuple(DARE_AT.values())[int(act[1])]}"
+    """What somebody tapped, for the journal. Where the guard stands is a secret until the end."""
+    what = {"f": "پرچم سفید", "v1": "رأی: راست می‌گه", "v0": "رأی: بلوفه"}.get(act, "نگهبان گذاشتن")
+    return f"کُری {fa(dare_id)}، {what}"
+
+
+DARE_SECRETS = {"p": "🤫 راهش رو انتخاب کرد.", "g": "🛡 جای نگهبانش رو شنید."}  # for the journal
 
 
 def dare_note(card):

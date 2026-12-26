@@ -24,6 +24,8 @@ _BUTTON = re.compile(r"s:(\d{1,15}):(p[0-5]|x|g[012]|v[01]|f|r|n[1-3])")
 SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
 KNOCK = (10, 300)  # seconds before a door that did not move is tried again: at first, and at most
 STUCK_AFTER = 3  # tries before the owner hears of it
+SAY_WITHIN = 600  # seconds, more than the outbox needs for one message with all its tries
+SAY_TRIES = 3  # for a message of the evening; without an answer it may have arrived each time
 BUSY = 12  # requests in a minute after which votes wait: Telegram takes about 20 in one group, and cards go first
 SEAT = "seat"  # the picture of every card that has no result
 KINDS = {SEAT, "passed", "caught"}
@@ -60,6 +62,7 @@ class Square:
         if self.square_id is None or self._offline():
             return
         await self._move_door(now)
+        await self._welcome(now)
         for tg_id in square.to_call(self.store, now):
             with self.at(tg_id):
                 await self._send(tg_id, texts.SQUARE_SOON, self._call_rows(True))
@@ -83,19 +86,37 @@ class Square:
             self.store.meta_set("square_door", state)
         finally:
             self._door_moving = False
-        if wanted:
-            await self._to_square(Send(self.square_id, texts.SQUARE_OPENED,
-                                       ((Button(texts.BUTTON_SQUARE_NEW, "s:0:n1", style="success"),),)))
+
+    async def _welcome(self, now):
+        """How to play, when the chat is open."""
+        if square.is_open(now) and self.store.meta_get("square_door") == f"{self.square_id}:1":
+            await self._say_once("square_hello", now, lambda: (
+                texts.SQUARE_OPENED, ((Button(texts.BUTTON_SQUARE_NEW, "s:0:n1", style="success"),),)))
+
+    async def _say_once(self, what, now, write):
+        """One message an evening. It counts as said when it has arrived, or after some tries. `write` returns
+        its text and buttons, or None when there is nothing to say."""
+        said = f"{self.square_id}:{int(now // DAY)}"  # with the group, as for the door
+        tries, again_at = self._saying.get((what, said), (0, now))
+        if now < again_at or self.store.meta_get(what) == said:
+            return
+        message = write()
+        if message:
+            self._saying[what, said] = tries + 1, now + SAY_WITHIN  # before the request, so the next tick does not repeat it
+            arrived = await self._to_square(Send(self.square_id, *message)) is not None
+            if not arrived and tries + 1 < SAY_TRIES:
+                self._saying[what, said] = tries + 1, self.clock() + KNOCK[0]
+                return
+        self._saying.pop((what, said), None)
+        self.store.meta_set(what, said)
 
     async def _sum_up_night(self, now):
         """One message when the last card of the evening is over."""
-        day = int(now // DAY)
-        if now % DAY < square.CLOSES or self.store.meta_get("square_night") == str(day) or dares.live(self.store):
-            return
-        self.store.meta_set("square_night", day)  # before the message, so nobody gets it twice
-        night = square.night(self.store, day)
-        if night.rounds:
-            await self._to_square(Send(self.square_id, texts.square_night(night)))
+        def write():
+            night = square.night(self.store, int(now // DAY))
+            return (texts.square_night(night),) if night.rounds else None
+        if now % DAY >= square.CLOSES and not dares.live(self.store):
+            await self._say_once("square_night", now, write)
 
     def _warn(self, text):
         """Tell the owner. Not through the log, because the text may have the number of a group."""
@@ -216,7 +237,7 @@ class Square:
         except Refused as refused:
             popup = Popup(texts.REFUSED[refused.code])
         if self.journal and popup.text:
-            self.journal.write("popup", popup.text)
+            self.journal.write("popup", popup.note or popup.text)
         return popup
 
     def _square_act(self, dare_id, tg_id, name, act) -> Popup:
@@ -234,4 +255,4 @@ class Square:
             text = texts.square_secret(*dares.secret(self.store, dare_id))
         else:
             text = self._dare_act(dare_id, tg_id, name, act)
-        return Popup(text, alert=act[0] not in "vx", after=self._show_dare(dare_id))
+        return Popup(text, alert=act[0] not in "vx", after=self._show_dare(dare_id), note=self._unspoken(dare_id, act))

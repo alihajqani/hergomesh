@@ -1,8 +1,11 @@
 import random
 
+import pytest
+
 from hergomesh.game.rules import (DISASTER, LEGEND, chain_bonus, clean_text, energy_now, fa, heist_chance,
                                   heist_loot, needed, nickname_ok, normalize, odds, random_nickname, roll,
                                   won)
+from hergomesh.store import Store
 
 
 def test_energy_refills_and_caps():
@@ -59,6 +62,24 @@ def test_nicknames_are_visible_and_cannot_hide_a_difference():
     for good in ("کله‌خراب", "گربه‌ی ۴۲", "Ali 2", "محمّد", "ali.k"):
         assert nickname_ok(good), good
     assert normalize("على") == normalize("علي") == "علی"
+
+
+@pytest.mark.parametrize("mark", ["\u200f", "\u200e", "\u061c", "\u200b", "\u2068", "\u2069", "\u202b", "\u2060", "\ufeff", "\u00ad"])
+def test_marks_that_show_nothing_make_no_difference(mark):
+    for text in (f"{mark}علی ۲", f"علی ۲{mark}", f"علی{mark} ۲", f"ع{mark}لی ۲", f" {mark} علی ۲ {mark} "):
+        assert normalize(text) == "علی ۲", ascii(text)
+
+
+def test_a_name_that_was_copied_with_a_mark_finds_its_player():
+    store = Store(":memory:")
+    player = store.create_player(1, "علی ۲", 0)
+    assert store.player_by_nick("\u200fعلی ۲\u200e")["id"] == player["id"]
+    assert store.nick_prefix("\u2068علی ۲\u2069 رو بزنیم")["id"] == player["id"]
+
+
+def test_marks_that_change_what_people_see_stay():
+    for text in ("کله\u200cخراب", "👨\u200d👩\u200d👧", "محمّد", "❤\ufe0f"):
+        assert normalize(text) == text
 
 
 def test_two_dice_need_the_total_whose_odds_are_closest():

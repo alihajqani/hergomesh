@@ -94,11 +94,16 @@ class Dares:
         self._record("tap", texts.dare_act(dare_id, act), tg_id)
         try:
             text = self._dare_act(dare_id, tg_id, name, act)
+            note = self._unspoken(dare_id, act)
         except Refused as refused:
-            text = texts.REFUSED[refused.code]
+            text, note = texts.REFUSED[refused.code], ""
         if self.journal:
-            self.journal.write("popup", text)
-        return Popup(text, alert=act[0] != "v", after=self._show_dare(dare_id))
+            self.journal.write("popup", note or text)
+        return Popup(text, alert=act[0] != "v", after=self._show_dare(dare_id), note=note)
+
+    def _unspoken(self, dare_id, act):
+        """What the journal gets while a popup is a secret, or "". The owner reads the journal and may play too."""
+        return texts.DARE_SECRETS.get(act[0], "") if dares.running(self.store, dare_id) else ""
 
     def _dare_act(self, dare_id, tg_id, name, act):
         now = self.clock()

@@ -267,6 +267,10 @@ def moved(store):
     store.run("UPDATE dares SET message_id=NULL WHERE chat=?", SQUARE)
 
 
+def running(store, dare_id) -> bool:
+    return _row(store, dare_id)["done_at"] is None
+
+
 def in_square(store, dare_id) -> bool:
     return bool(store.one("SELECT 1 FROM dares WHERE id=? AND chat=?", dare_id, SQUARE))
 

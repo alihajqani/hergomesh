@@ -57,6 +57,9 @@ _PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 _PERSIAN_LETTERS = str.maketrans("يىك", "ییک")
 HALF_SPACE = "\u200c"
 BLANKS = "\u115f\u1160\u2800"  # letters and symbols that show nothing
+# Marks for the direction of a text and other signs that show nothing. Keyboards and copied text bring them along.
+# The half-space and the joiner inside an emoji stay, because they change what people see.
+_UNSEEN = re.compile("[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 
 
 def fa(number) -> str:
@@ -64,7 +67,7 @@ def fa(number) -> str:
 
 
 def normalize(text: str) -> str:
-    return text.translate(_PERSIAN_LETTERS).strip()
+    return _UNSEEN.sub("", text).translate(_PERSIAN_LETTERS).strip()
 
 
 def clean_text(text: str, limit: int = 300) -> str:
@@ -83,6 +86,8 @@ def named(nicknames):
 
 
 def nickname_ok(nick: str) -> bool:
+    if _UNSEEN.search(nick):
+        return False  # the caller has not normalized it, and would keep the mark
     nick = normalize(nick)
     if not 2 <= len(nick) <= 20 or any(mark in nick for mark in "@#/" + BLANKS):
         return False

@@ -461,6 +461,21 @@ def test_the_journal_has_no_names(tmp_path):
         assert secret not in written
 
 
+@pytest.mark.parametrize("pick", ["p0", "p1", "p2", "p3", "p4", "p5"])
+def test_the_journal_keeps_the_secrets_of_a_running_round(tmp_path, pick):
+    """The owner may play too, and can ask for a report at any time."""
+    place = Plaza(journal=Journal(tmp_path, clock=lambda: EVENING))
+    place.open(NIMA, pick=pick)
+    assert "🤫" in place.touch(NIMA, f"s:1:{pick}")  # the author still hears it, also again
+    for guard in ("g1", "g2"):
+        assert "🛡" in place.touch(SARA, f"s:1:{guard}")
+    written = "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+    told = (*(f"از {way}" for way in words.DARE_WAYS.values()), *words.DARE_AT.values())
+    assert "🤫" in written and "🛡" in written and not [way for way in told if way in written]
+    assert place.touch(BABAK, "s:1:g0") == words.REFUSED["dare_taken"]
+    assert words.REFUSED["dare_taken"] in "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+
+
 def test_the_privacy_text_says_what_is_read_in_the_square():
     assert "«کُری»" in words.PRIVACY
 
@@ -567,6 +582,76 @@ def test_the_opening_says_how_to_play_and_has_a_button():
     assert "کُری ۲" in opening.text and [[b.data for b in row] for row in opening.buttons] == [["s:0:n1"]]
     place.touch(NIMA, "s:0:n1")
     assert place.row()["stake"] == 1
+
+
+@pytest.mark.parametrize("start, clock, until", [(OPENED, (21, 10), (21, 40)), (SUMMED, (21, 40), (22, 30))])
+@pytest.mark.parametrize("lost", [1, 2])
+def test_a_message_of_the_evening_that_got_lost_comes_again(start, clock, until, lost):
+    place, asked = clocked(*clock), []
+    out = place.app.out
+
+    async def lossy(message):
+        if isinstance(message, Send) and message.text.startswith(start):
+            asked.append(place.now)
+            if len(asked) <= lost:
+                return None
+        return await out(message)
+    place.app.out = lossy
+    if start == SUMMED:
+        place.open(NIMA)
+    place.pass_time(place.at(until), step=3)
+    assert len(place.said(start)) == 1 and len(asked) == lost + 1 and min(b - a for a, b in zip(asked, asked[1:])) >= 10
+
+
+def test_a_message_of_the_evening_that_never_arrives_is_given_up():
+    """Without an answer it may be there each time, and nobody wants to read it all evening."""
+    place, asked = clocked(21, 10), []
+    out = place.app.out
+
+    async def lossy(message):
+        if isinstance(message, Send):
+            asked.append(message)
+            return None
+        return await out(message)
+    place.app.out = lossy
+    place.pass_time(place.at((21, 44)), step=3)
+    assert len(asked) == 3
+
+
+def test_a_message_of_the_evening_survives_an_error():
+    place, failed = clocked(21, 16), []
+    out = place.app.out
+
+    async def broken(message):
+        if isinstance(message, Send) and not failed:
+            failed.append(message)
+            raise RuntimeError("something new")
+        return await out(message)
+    place.app.out = broken
+    with pytest.raises(RuntimeError):
+        place.tick()
+    place.pass_time(place.at((21, 40)), step=10)
+    assert len(place.said(OPENED)) == 1
+
+
+def test_a_slow_message_of_the_evening_is_not_sent_by_the_next_tick():
+    place, asked = clocked(21, 16), []
+    out = place.app.out
+
+    async def slow(message):
+        if isinstance(message, Send):
+            asked.append(message)
+            await asyncio.sleep(0.02)
+        return await out(message)
+
+    async def ticks():
+        first = asyncio.create_task(place.app.tick())
+        await asyncio.sleep(0.01)
+        place.now += 60
+        await asyncio.gather(first, place.app.tick())
+    place.app.out = slow
+    place.run(ticks())
+    assert len(asked) == 1
 
 
 def test_the_night_is_summed_up_after_the_last_card():

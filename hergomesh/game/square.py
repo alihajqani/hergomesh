@@ -20,7 +20,7 @@ HOUSE = 0  # the Telegram id of the night guard, which no person has
 REMEMBERS = 10  # rounds of a player that the night guard keeps in mind
 
 _CALL = re.compile(r"کری\s*(\d{1,3})?")
-_UNSEEN = str.maketrans("", "", f"\u064f{HALF_SPACE}")  # the sign over the first letter, and the half-space
+_UNSEEN = str.maketrans("", "", f"\u064f\u200d{HALF_SPACE}")  # the sign over the first letter, the joiner and the half-space
 
 
 def is_open(now) -> bool:

@@ -88,6 +88,7 @@ class Popup:
     text: str = ""
     alert: bool = True
     after: object = None  # slow work to await once the tap has been answered
+    note: str = ""  # what the journal gets instead, when the text is a secret
 
 
 @dataclass

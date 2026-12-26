@@ -84,6 +84,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         self._door_at, self._door_tries = float("-inf"), 0  # when to try it again, and how often it did not move
         self._refused = set()  # pictures that Telegram did not take
         self._square_sent = deque()  # when the last requests went to the square
+        self._saying = {}  # messages of the evening that are on their way -> (tries, when to try again)
         self._forgot_at = float("-inf")  # when old names were last deleted
         self._erasing = set()  # players who left and whose old messages are being removed
         self._erase_at = float("-inf")  # when to try that again after a failure

@@ -161,7 +161,7 @@ Open `http://127.0.0.1:8765` and enter the token. The panel binds to localhost b
 Everything is kept in `logs/` (`LOG_DIR` in `.env`), one file a day. Nothing is deleted, except the lines about a player who deletes the account:
 
 - `hergomesh.log`: the program's own log.
-- `journal-YYYY-MM-DD.jsonl`: what players write and tap, every message and die of the bot, every request to the model with its answer and time, and the warnings and errors. It has no Telegram ids: players are "بازیکن ۳ «nickname»" and groups are neighborhoods. Phone numbers and @usernames that someone writes are hidden.
+- `journal-YYYY-MM-DD.jsonl`: what players write and tap, every message and die of the bot, every request to the model with its answer and time, and the warnings and errors. It has no Telegram ids: players are "بازیکن ۳ «nickname»" and groups are neighborhoods. Phone numbers and @usernames that someone writes are hidden. The way and the guard of a dare are not in it while the round runs, because the owner may play too.
 
 Every hour in which someone played, the owner gets one message in plain Persian: what each player tried and how it ended, where someone got lost, and what broke. The model writes it from the journal; if it does not answer, the code sends counts instead. `/report` asks for the last hour at once. Errors, and three failed model requests in a row, reach the owner right away, at most every ten minutes. An alarm that could not be delivered is sent again.
 

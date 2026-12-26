@@ -413,6 +413,16 @@ def test_a_caught_attacker_hears_in_private_that_it_is_their_turn():
 
 # ---- names and ids stay out of the journal and the city
 
+@pytest.mark.parametrize("act", ["g0", "g1", "g2"])
+def test_the_journal_does_not_tell_where_the_guard_stands_before_the_end(tmp_path, act):
+    street = Street(journal=Journal(tmp_path, clock=lambda: NOON))
+    card = street.send(NIMA)
+    for _ in range(2):
+        assert "🛡" in street.press(SARA, card, act)
+    written = "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+    assert "نگهبان" in written and not [way for way in words.DARE_AT.values() if way in written]
+
+
 def test_the_journal_has_no_telegram_name_or_id(tmp_path):
     street = Street(journal=Journal(tmp_path, clock=lambda: NOON))
     tg_ids = {7_700_000_001: "نیما", 7_700_000_002: "سارا", 7_700_000_003: "بابک"}
