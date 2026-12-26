@@ -9,7 +9,7 @@ A game of chaos inside Telegram, played in Persian. There is one shared city on 
 
 The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
 
-Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md), [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md) [before strangers play](docs/superpowers/specs/2026-12-25-before-strangers-design.md): copies, automatic start, deleting an account and the load test, and [the square](docs/superpowers/specs/2026-12-26-square-design.md).
+Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md), [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md), [before strangers play](docs/superpowers/specs/2026-12-25-before-strangers-design.md): copies, automatic start, deleting an account and the load test, and [the square](docs/superpowers/specs/2026-12-26-square-design.md).
 
 ## Status
 
@@ -236,7 +236,8 @@ To set it up:
 2. Make a **supergroup** and add the bot as an admin who may ban users. That right also lets it open and close the chat.
 3. Put the number of the group in `SQUARE_CHAT_ID` in `.env` and start the bot again. Without it there is no square.
 4. Write `/start` in the group and pin the answer.
-5. `SQUARE_LINK` adds «بیا میدون» under finished dares in every other chat. Leave it empty until `/stats` shows four evenings of seven with ten people.
+5. The cards are plain text until they have pictures: `scripts/banners.py draw` makes three on your computer, `scripts/banners.py upload` sends them once to your own chat with the bot and saves their ids in `hergomesh/bot/pictures.json`. Commit that file; the server needs nothing else.
+6. `SQUARE_LINK` adds «بیا میدون» under finished dares in every other chat. Leave it empty until `/stats` shows four evenings of seven with ten people.
 
 The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-26-square-design.md).
 

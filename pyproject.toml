@@ -10,5 +10,5 @@ pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-hergomesh = ["admin_static/*.html", "admin_static/*.css", "admin_static/*.js",
+hergomesh = ["bot/pictures.json", "admin_static/*.html", "admin_static/*.css", "admin_static/*.js",
              "web/static/*.html", "web/static/*.css", "web/static/*.js", "web/static/fonts/*"]

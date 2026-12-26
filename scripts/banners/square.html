@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><meta charset="utf-8"><title>میدون</title>
+<style>
+@font-face{font-family:Lalezar;src:url(../../hergomesh/web/static/fonts/Lalezar-Regular.ttf)}
+*{margin:0}body{width:1280px;height:720px;overflow:hidden;background:#20264a;position:relative}
+svg{position:absolute;inset:0;shape-rendering:crispEdges}
+h1{position:absolute;inset:14px 0 auto;text-align:center;font:400 128px/1.35 Lalezar;color:#ffd35c;
+ text-shadow:0 8px 0 #1b1f2a,8px 0 0 #1b1f2a,-8px 0 0 #1b1f2a,0 -8px 0 #1b1f2a,8px 8px 0 #1b1f2a,-8px 8px 0 #1b1f2a,0 16px 0 #1b1f2a}
+.passed h1{color:#7fe0a0}.caught h1{color:#ff8a70}
+b{position:absolute;font:400 52px/1.2 Lalezar;color:#fff4d8;text-shadow:0 5px 0 #1b1f2a}
+</style><body><script>
+// 160 x 90 squares of 8 pixels. No names and no numbers: those are in the text under the picture.
+const K='#1b1f2a',R=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const sprite=(rows,pal,x,y,s=2,flip=false)=>rows.map((r,j)=>[...(flip?[...r].reverse().join(''):r)].map((c,i)=>c==='.'?'':R(x+i*s,y+j*s,s,s,pal[c])).join('')).join('');
+const THIEF=['....hhhh....','...hhhhhh...','..kkkkkkkk..','...ssssss...','...mwmmwm...','...ssssss...','....ssss....','..aaaaaaaa..','.abbbbbbbba.','.aaaaaaaaaa.','.sbbbbbbbbs.','..aaaaaaaa..','..pppppppp..','..ppp..ppp..','..ppp..ppp..','..kkk..kkk..'];
+const RUN=['.....hhhh...','....hhhhhh..','...kkkkkkkk.','....ssssss..','....mwmmwm..','....ssssss..','.....ssss...','...aaaaaaa..','..abbbbbbbas','.saaaaaaaa..','..bbbbbbbb..','...aaaaaaa..','..pppppppp..','.ppp...pppp.','kpp......ppk','kk.........k'];
+const UP=['s...hhhh...s','a..hhhhhh..a','a.kkkkkkkk.a','a..ssssss..a','a..mwmmwm..a','aa.ssssss.aa','.aa.sooss.a.','..aaaaaaaa..','...bbbbbb...','..aaaaaaaa..','..bbbbbbbb..','..aaaaaaaa..','..pppppppp..','..ppp..ppp..','..ppp..ppp..','..kkk..kkk..'];
+const GUARD=['...uuuuuu...','..uuuyyuuu..','..kkkkkkkk..','...ssssss...','...skssks...','...ssssss...','...sggggs...','..uuuuuuuu..','.uuuuuuyuuu.','.uuuuuuuuuu.','.suuuuuuuus.','..kkkyykkk..','..uuuuuuuu..','..uuu..uuu..','..uuu..uuu..','..kkk..kkk..'];
+const T={h:'#2f3552',k:K,s:'#f0c096',m:K,w:'#fff',a:'#f6efdc',b:'#c23b2a',p:'#3f4757',o:K},G={u:'#2f6f9f',y:'#ffd35c',k:K,s:'#dba475',g:'#5a3a22'};
+const scene=['seat','passed','caught'].includes(location.hash.slice(1))?location.hash.slice(1):'seat';
+document.body.className=scene;
+let o='';
+for(let i=0;i<46;i++)o+=R((i*i*17+i*61)%160,(i*i*7+i*23)%44,1,1,i%3?'#5b66a8':'#cfd6ff');           // stars
+o+=R(141,6,8,12,'#fff4d8')+R(139,8,12,8,'#fff4d8')+R(140,7,10,10,'#fff4d8')+R(146,9,3,3,'#e2d5ae')+R(141,14,2,2,'#e2d5ae');  // moon
+[[0,46,16],[15,38,12],[26,50,14],[39,42,14],[107,44,13],[119,36,12],[130,48,14],[143,40,17]].forEach(([x,y,w],n)=>{   // the city behind
+ o+=R(x,y,w,76-y,n%2?'#2b3260':'#262d57');for(let j=y+4;j<70;j+=6)for(let i=x+2;i<x+w-3;i+=4)if((i*7+j*3+n)%5<2)o+=R(i,j,2,3,'#f0b84a90')});
+o+=R(0,76,160,14,'#4b5276')+R(0,76,160,1,'#8890b8');for(let i=0;i<160;i+=10)o+=R(i+(i/10%2)*3,82,6,1,'#3d4366');       // the square
+// the house with its three ways: a door, a window and the roof
+o+=R(51,37,58,39,K)+R(52,38,56,38,'#d98b5f')+R(104,38,4,38,'#0002');for(let j=42;j<76;j+=5)o+=R(52,j,56,1,'#c67a50');
+o+=R(48,33,64,5,K)+R(49,34,62,3,'#fff4d8')+R(92,25,12,8,K)+R(93,26,10,6,'#9fb3bd')+R(94,28,8,1,K)+R(94,30,8,1,K);   // roof and cooler
+o+=R(56,24,1,9,K)+R(82,24,1,9,K)+R(56,25,27,1,K)+R(60,26,5,5,'#fff')+R(68,26,4,6,'#c23b2a')+R(75,26,5,4,'#7fe0a0');   // laundry
+o+=R(59,53,15,23,K)+R(60,54,13,22,'#5a3a22')+R(62,56,4,8,'#7a5230')+R(68,56,4,8,'#7a5230')+R(70,66,2,2,'#ffd35c');       // door
+const lit=scene==='seat'?'#ffd35c':'#ffe9a8';
+o+=R(82,46,20,15,K)+R(83,47,18,13,lit)+R(91,47,2,13,K)+R(83,53,18,1,K)+R(80,61,24,3,K)+R(81,61,22,2,'#7a5230')+[83,88,94,98].map((x,i)=>R(x,58,3,3,i%2?'#2c7a4b':'#c23b2a')).join('');
+const ladder=(x,y,h)=>R(x,y,1,h,'#e0a22c')+R(x+7,y,1,h,'#e0a22c')+Array.from({length:h/4|0},(_,i)=>R(x,y+2+i*4,8,1,'#e0a22c')).join('');
+let words='';
+if(scene==='seat'){
+ o+=ladder(41,36,40)+sprite(THIEF,T,12,44);
+ o+='<polygon points="131,28 116,80 148,80" fill="#ffd35c30"/>'+R(120,79,24,2,'#ffd35c60');
+ o+=R(123,52,2,27,K)+R(123,52,15,2,K)+R(125,54,11,10,'#c23b2a')+R(136,52,2,14,K)+R(121,64,19,4,K)+R(122,65,17,2,'#e0a22c')+R(121,68,2,11,K)+R(138,68,2,11,K); // the empty chair
+ words='<h1>کُری!</h1><b style="left:968px;top:318px;width:160px;text-align:center">جای تو</b>'}
+if(scene==='passed'){
+ o+=sprite(GUARD,G,62,44)+R(58,75,34,1,'#0003');
+ o+=sprite(RUN,T,122,44)+R(113,55,12,13,K)+R(114,56,10,11,'#c9a56a')+R(117,53,4,3,K)+R(117,59,4,5,'#ffd35c');          // the loot
+ [[108,68],[102,74],[95,79]].forEach(([x,y])=>o+=R(x,y,4,4,K)+R(x+.5,y+.5,3,3,'#ffd35c'));[50,57,64].forEach((y,i)=>o+=R(104-i*3,y,6,1,'#fff9'));
+ words='<h1>رد شد!</h1><b style="left:322px;top:330px;font-size:120px;color:#ffd35c">؟</b>'}
+if(scene==='caught'){
+ o+='<polygon points="99,64 6,38 6,80" fill="#ffe9a855"/>'+sprite(UP,T,14,44);
+ o+=sprite(GUARD,G,106,44,2,true)+R(100,62,8,4,K)+R(98,61,3,6,'#ffd35c')+R(101,63,6,2,'#9fb3bd');
+ [[8,38,1,4],[24,33,1,5],[42,37,1,4]].forEach(a=>o+=R(...a,'#ff8a70'));
+ words='<h1>گیر افتاد!</h1>'}
+document.body.innerHTML=`<svg viewBox="0 0 160 90" width="1280" height="720">${o}</svg>${words}`;
+</script></body></html>

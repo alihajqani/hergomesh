@@ -4,8 +4,10 @@ The rules are in `game/dares.py` and `game/square.py`; how a card is kept up to 
 Cards show Telegram names, so the journal gets notes and popups, which have none.
 """
 
+import json
 import logging
 import re
+from pathlib import Path
 
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Doors, Popup, Post, Send
@@ -22,6 +24,18 @@ SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
 KNOCK = (10, 300)  # seconds before a door that did not move is tried again: at first, and at most
 STUCK_AFTER = 3  # tries before the owner hears of it
 SEAT = "seat"  # the picture of every card that has no result
+KINDS = {SEAT, "passed", "caught"}
+PICTURES = Path(__file__).with_name("pictures.json")  # written by scripts/banners.py
+
+
+def load_pictures(path=PICTURES) -> dict:
+    """The ids of the pictures that Telegram has. All of them or none: then the cards are plain text."""
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    ready = isinstance(found, dict) and set(found) == KINDS and all(isinstance(v, str) and v for v in found.values())
+    return found if ready else {}
 
 
 class Square:

@@ -29,6 +29,7 @@ from aiohttp import ClientSession, FormData, TCPConnector
 from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
+from hergomesh.bot.square import load_pictures
 from hergomesh.bot.messages import Card, Doors, Edit, Popup, Post, Roll, Send
 from hergomesh.game import square
 from hergomesh.link import Link
@@ -420,7 +421,7 @@ async def run(config, session=None, journal=None):
         app = App(store, referee, stages, me.username, config.owner_id,
                   config.news_channel_id, journal=journal, link=link,
                   backup=partial(backup.daily, config.db_path, config.backup_dir) if config.backup_dir else None,
-                  square_id=config.square_chat_id, square_link=config.square_link)
+                  square_id=config.square_chat_id, square_link=config.square_link, pictures=load_pictures())
         app.inline = bool(me.supports_inline_queries)
         private = (*texts.PRIVATE_MENU, texts.DARE_MENU) if app.inline else texts.PRIVATE_MENU
         for menu, scope in ((private, BotCommandScopeAllPrivateChats()),
