@@ -81,6 +81,21 @@ def test_playing_does_not_read_the_history_of_the_city(town):
     assert scans(store, play) == set()
 
 
+def test_the_square_does_not_read_the_history_of_the_city(town):
+    store, now = town.store, town.now
+
+    def play():
+        dare = dares.open_square(store, 1, "Ali", 1, now)
+        dares.posted(store, dare, 5, False)
+        dares.pick(store, dare, 1, "door", True, now)
+        dares.close(store, dare, now + dares.SEAT)
+        dares.due(store, now)
+        dares.live(store)
+        dares.wait_for_taps(store, now)
+
+    assert scans(store, play) == set()
+
+
 def test_the_old_database_gets_the_indexes_too(tmp_path):
     from hergomesh.store import Store
     path = str(tmp_path / "city.db")

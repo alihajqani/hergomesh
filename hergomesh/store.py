@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS dares(
   tries INTEGER NOT NULL DEFAULT 0, nudged INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS dares_waiting ON dares(show_at) WHERE shown<version;
 CREATE INDEX IF NOT EXISTS dares_open ON dares(ends_at) WHERE state IN ('open', 'guarded');
+CREATE INDEX IF NOT EXISTS dares_still_open ON dares(ends_at) WHERE done_at IS NULL;
 CREATE INDEX IF NOT EXISTS dares_done ON dares(done_at);
 CREATE INDEX IF NOT EXISTS dares_parent ON dares(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS dares_attacker ON dares(attacker_id);
@@ -156,6 +157,14 @@ CREATE TABLE IF NOT EXISTS looks(player_id INTEGER PRIMARY KEY, theme TEXT NOT N
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# Columns that came after their table, for old and new databases alike: (table, column, declaration). Only add
+# to this list, and give a default: the version before must be able to go on with the changed database.
+ADDED = (
+    ("dares", "stake", "INTEGER NOT NULL DEFAULT 1"),
+    ("dares", "message_id", "INTEGER"),  # of a card in the square; the others are known by `inline_id`
+    ("dares", "pictured", "INTEGER NOT NULL DEFAULT 0"),
+)
+
 
 class Store:
     def __init__(self, path: str):
@@ -164,10 +173,17 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA secure_delete=ON")  # what a player deletes is not in the file any more
         self.db.executescript(SCHEMA)
+        self._add_columns()
         self._depth = 0
         self.busy = set()  # players whose plan the referee is judging now
         self.run("INSERT OR IGNORE INTO neighborhoods(id, chat_id, name) VALUES(?, NULL, ?)",
                  CENTER_ID, "مرکز شهر")
+
+    def _add_columns(self):
+        for table, column, declaration in ADDED:
+            if column not in {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        self.db.commit()
 
     def one(self, sql, *args):
         return self.db.execute(sql, args).fetchone()

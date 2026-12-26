@@ -1,6 +1,8 @@
+import sqlite3
+
 import pytest
 
-from hergomesh.store import Store
+from hergomesh.store import SCHEMA, Store
 
 
 def test_create_and_find_player():
@@ -52,3 +54,20 @@ def test_a_half_space_does_not_make_another_nickname():
     store = Store(":memory:")
     player = store.create_player(1, "Davood", now=0)
     assert store.player_by_nick("Da\u200cvood")["id"] == player["id"]
+
+
+def test_an_old_database_gets_the_new_columns_once(tmp_path):
+    """`CREATE TABLE IF NOT EXISTS` does not change a table that is there."""
+    path = str(tmp_path / "city.db")
+    old = sqlite3.connect(path)
+    old.executescript(SCHEMA)  # the tables as they were, without what was added later
+    old.execute("INSERT INTO dares(inline_id, state, attacker_id, claim, real, line, crowd, names, created_at, ends_at)"
+                " VALUES('m1', 'open', 1, 'door', 'roof', 0, 1, '{}', 0, 0)")
+    old.commit()
+    assert "stake" not in {row[1] for row in old.execute("PRAGMA table_info(dares)")}
+    old.close()
+    for _ in range(2):
+        store = Store(path)
+        row = store.one("SELECT * FROM dares")
+        assert (row["inline_id"], row["stake"], row["message_id"], row["pictured"]) == ("m1", 1, None, 0)
+        store.db.close()

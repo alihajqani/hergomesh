@@ -6,6 +6,10 @@ and no model: only honor, which moves from the loser to the winner.
 
 A card is known by the id that Telegram gives to it (`inline_id`). What it still has to show is a
 version number, so that a restart or an outage does not lose the last edit.
+
+In the square (see `game/square.py`) the bot itself sends the card. There a round has a stake, its author
+chooses on the card, and the night guard takes the seat that stays empty. Such a card is known by the
+number of its message.
 """
 
 import json
@@ -14,6 +18,7 @@ import secrets
 import unicodedata
 from dataclasses import dataclass
 
+from hergomesh.game import square
 from hergomesh.game.errors import Refused
 from hergomesh.game.rules import BLANKS, HALF_SPACE, clean_text
 
@@ -31,6 +36,12 @@ TRIES = 10
 TAPS_WAIT = 120
 FORGET = 2 * DAY
 NUDGE_AFTER = 600
+SQUARE = "square"  # the chat of its cards
+PICKING = 60  # seconds that the author of a card in the square has to choose
+SEAT = 90  # seconds until the night guard sits down
+SQUARE_VOTING = 30
+SQUARE_DAILY = 6  # as DAILY, for stakes of up to three
+SQUARE_LIVE = 4  # open cards at the same time
 AWAKE = (9, 23)  # hours in Tehran
 NAME_LIMIT = 24
 TWO = ("private", "sender")  # chats without anybody who could vote
@@ -64,7 +75,7 @@ class Hand:
 class Card:
     """What a card shows. The way and the guard are None until the round is over."""
     id: int
-    state: str  # open, guarded, passed, caught, peace, expired
+    state: str  # picking, open, guarded, passed, caught, peace, expired, cancelled
     attacker: str | None
     rival: str | None
     claim: str
@@ -80,6 +91,11 @@ class Card:
     moved: int
     flagged: str | None
     version: int
+    stake: int = 1
+    square: bool = False
+    house: bool = False  # the rival is the night guard
+    message_id: int | None = None
+    pictured: bool = False
 
 
 def clean_name(name) -> str | None:
@@ -95,6 +111,11 @@ def clean_name(name) -> str | None:
 def person(store, tg_id) -> int:
     row = store.one("SELECT id FROM dare_people WHERE tg_id=?", tg_id)
     return row["id"] if row else store.run("INSERT INTO dare_people(tg_id) VALUES(?)", tg_id).lastrowid
+
+
+def house(store) -> int:
+    """The night guard, who is a person here so that there is a score against him."""
+    return person(store, square.HOUSE)
 
 
 def _week(now):
@@ -153,20 +174,26 @@ def _other(dare, person_id):
     return dare["defender_id"] if person_id == dare["attacker_id"] else dare["attacker_id"]
 
 
+def _answer_to(store, again, person_id) -> tuple:
+    """(card, rival) of a revenge for this card; (None, None) where an ordinary card is all there can be."""
+    parent = _row(store, again) if again else None
+    rival = _other(parent, person_id)
+    if rival is None or rival == house(store) or _pair(store, person_id, rival)[3]:  # the white flag of the other one
+        return None, None
+    return parent["id"], rival
+
+
 def offer(store, tg_id, name, chat_type, again, now) -> Hand:
     """All the cards this person can send. `again` is the card whose button they tapped."""
     with store.tx():
         me = person(store, tg_id)
-        parent = _row(store, again) if again else None
-        target = _other(parent, me)
-        if target and _pair(store, me, target)[3]:
-            target = None  # the white flag of the other one
+        parent_id, target = _answer_to(store, again, me)
         ways = [(claim, real) for claim in WAYS for real in (claim, *(w for w in WAYS if w != claim))]
         order = _secret.sample(ways, len(ways))
         token, line, crowd = secrets.token_hex(6), _secret.randrange(1000), chat_type not in TWO
         store.run("INSERT INTO dare_hands(token, person_id, name, ways, line, crowd, parent_id, target_id, created_at)"
                   " VALUES(?,?,?,?,?,?,?,?,?)", token, me, clean_name(name), json.dumps(order), line, crowd,
-                  parent["id"] if target else None, target, now)
+                  parent_id, target, now)
     return Hand(token, me, clean_name(name), [Row(order.index(way), *way) for way in ways], line, crowd, target is not None)
 
 
@@ -189,6 +216,81 @@ def played(store, inline_id, token, slot, now) -> int | None:
             hand["line"], hand["crowd"], hand["parent_id"], json.dumps({me: hand["name"] or ""}),
             hand["created_at"], hand["created_at"] + OPEN).lastrowid
 
+
+# ---- a card in the square, before somebody sits down
+
+def live(store) -> int:
+    """How many cards are open in the square."""
+    return store.one("SELECT COUNT(*) FROM dares WHERE done_at IS NULL AND chat=?", SQUARE)[0]
+
+
+def open_square(store, tg_id, name, stake, now, again=None) -> int:
+    """A card on which the author still has to choose. It goes to the chat after this: see `posted` and `drop`."""
+    if stake not in square.STAKES:
+        raise Refused("square_range")
+    with store.tx():
+        me = person(store, tg_id)
+        if stake > 1 and honor(store, me, now) < CAUGHT * stake:
+            raise Refused("square_poor")
+        if store.one("SELECT 1 FROM dares WHERE attacker_id=? AND done_at IS NULL AND chat=?", me, SQUARE):
+            raise Refused("square_one")
+        if live(store) >= SQUARE_LIVE:
+            raise Refused("square_full")
+        parent_id, target = _answer_to(store, again, me)
+        names = {me: clean_name(name) or ""}
+        if target:
+            _set_pair(store, me, target, flag=0)
+            names[target] = json.loads(_row(store, parent_id)["names"]).get(str(target)) or ""
+        return store.run(
+            "INSERT INTO dares(inline_id, state, attacker_id, target_id, claim, real, line, crowd, chat, parent_id, names,"
+            " stake, created_at, ends_at) VALUES(?,'picking',?,?,'','',?,1,?,?,?,?,?,?)", f"s:{secrets.token_hex(8)}", me,
+            target, _secret.randrange(1000), SQUARE, parent_id, json.dumps(names), stake, now, now + PICKING).lastrowid
+
+
+def posted(store, dare_id, message_id, pictured):
+    store.run("UPDATE dares SET message_id=?, pictured=? WHERE id=?", message_id, int(pictured), dare_id)
+
+
+def drop(store, dare_id):
+    """The card did not reach the chat, so it never was there."""
+    store.run("DELETE FROM dares WHERE id=?", dare_id)
+
+
+def _own(store, dare_id, tg_id):
+    dare = _row(store, dare_id)
+    if dare["attacker_id"] != person(store, tg_id):
+        raise Refused("square_own")
+    if dare["done_at"] is not None:
+        raise Refused("dare_over")
+    return dare
+
+
+def pick(store, dare_id, tg_id, claim, honest, now) -> bool:
+    """The author says a way, and comes from there or from another one. False: that is settled already."""
+    if _own(store, dare_id, tg_id)["state"] != "picking":
+        return False
+    real = claim if honest else _secret.choice([way for way in WAYS if way != claim])
+    _change(store, dare_id, state="open", claim=claim, real=real, ends_at=now + SEAT)
+    return True
+
+
+def cancel(store, dare_id, tg_id, now):
+    if _own(store, dare_id, tg_id)["state"] == "guarded":
+        raise Refused("square_late")
+    _change(store, dare_id, state="cancelled", done_at=now)
+
+
+def _seat_house(store, dare, now):
+    """Nobody came, so the night guard stands somewhere, and the round is over."""
+    history = [bool(row[0]) for row in store.all(
+        "SELECT claim=real FROM dares WHERE attacker_id=? AND chat=? AND state IN ('passed', 'caught')"
+        " ORDER BY id DESC LIMIT ?", dare["attacker_id"], SQUARE, square.REMEMBERS)]
+    _change(store, dare["id"], state="guarded", defender_id=house(store),
+            guard=square.guess(history, dare["claim"], WAYS, _secret))
+    _resolve(store, dare["id"], now)
+
+
+# ---- taps on a card
 
 def tapped(store, dare_id, chat):
     """Only a tap tells which chat a card is in. In the chat of the earlier card, its rival has a name."""
@@ -237,7 +339,7 @@ def place(store, dare_id, tg_id, name, way, now) -> bool:
         store.run("DELETE FROM dare_votes WHERE dare_id=? AND person_id=?", dare_id, me)
         _set_pair(store, me, dare["attacker_id"], flag=0)
         _change(store, dare_id, state="guarded", defender_id=me, guard=way, names=_named(dare, me, clean_name(name)),
-                ends_at=now + VOTING, parent_id=dare["parent_id"] or _unanswered(store, dare["attacker_id"], me, dare))
+                ends_at=now + (SQUARE_VOTING if dare["chat"] == SQUARE else VOTING), parent_id=dare["parent_id"] or _unanswered(store, dare["attacker_id"], me, dare))
         if not dare["crowd"]:
             _resolve(store, dare_id, now)
     return True
@@ -272,13 +374,13 @@ def flag(store, dare_id, tg_id, name, now):
         rival = dare["defender_id"] or dare["target_id"]
         if me not in (dare["attacker_id"], rival):
             raise Refused("dare_flag")
-        if dare["state"] == "expired":
+        if dare["state"] in ("expired", "cancelled"):
             raise Refused("dare_over")
         if rival:
             _set_pair(store, me, dare["attacker_id"] if me == rival else rival, flag=1)
         if dare["flag_id"] or dare["names"] == "{}":  # an old card is not shown any more
             return
-        ended = {"state": "peace", "done_at": now} if dare["state"] in ("open", "guarded") else {}
+        ended = {"state": "peace", "done_at": now} if dare["done_at"] is None else {}
         _change(store, dare_id, flag_id=me, names=_named(dare, me, clean_name(name)), **ended)
 
 
@@ -286,17 +388,21 @@ def flag(store, dare_id, tg_id, name, now):
 
 def due(store, now) -> list:
     return [row["id"] for row in store.all(
-        "SELECT id FROM dares WHERE state IN ('open', 'guarded') AND ends_at<=? ORDER BY ends_at, id", now)]
+        "SELECT id FROM dares WHERE done_at IS NULL AND ends_at<=? ORDER BY ends_at, id", now)]
 
 
 def close(store, dare_id, now):
-    """The minute of the votes or the day of the card is over."""
+    """The time to choose, to sit down or to vote is over."""
     dare = _row(store, dare_id)
-    if dare["ends_at"] > now or dare["state"] not in ("open", "guarded"):
+    if dare["ends_at"] > now or dare["done_at"] is not None:
         return
     with store.tx():
         if dare["state"] == "guarded":
             _resolve(store, dare_id, now)
+        elif dare["state"] == "picking":
+            _change(store, dare_id, state="cancelled", done_at=now)
+        elif dare["chat"] == SQUARE:
+            _seat_house(store, dare, now)
         else:
             _change(store, dare_id, state="expired", done_at=now)
 
@@ -306,7 +412,11 @@ def _resolve(store, dare_id, now):
     attacker, rival = dare["attacker_id"], dare["defender_id"]
     caught = dare["guard"] == dare["real"]
     winner, loser, points = (rival, attacker, CAUGHT) if caught else (attacker, rival, PASSED)
-    moved = max(0, min(points, honor(store, loser, now), DAILY - _taken(store, winner, loser, now)))
+    points *= dare["stake"]
+    daily = SQUARE_DAILY if dare["chat"] == SQUARE else DAILY
+    moved = max(0, min(points, honor(store, loser, now), daily - _taken(store, winner, loser, now)))
+    if rival == house(store):
+        moved = 0  # or a player could collect honor from a bot
     _add_honor(store, winner, moved, now)
     _add_honor(store, loser, -moved, now)
     _set_pair(store, winner, loser, points=points)
@@ -316,7 +426,8 @@ def _resolve(store, dare_id, now):
 
 def wait_for_taps(store, now):
     """After a restart or an outage: Telegram kept the taps on open cards and brings them now."""
-    store.run("UPDATE dares SET ends_at=? WHERE state='open' AND ends_at<?", now + TAPS_WAIT, now + TAPS_WAIT)
+    store.run("UPDATE dares SET ends_at=? WHERE done_at IS NULL AND state!='guarded' AND ends_at<?",
+              now + TAPS_WAIT, now + TAPS_WAIT)
 
 
 def forget(store, now):
@@ -333,7 +444,7 @@ def leave(store, tg_id, now):
         return
     me = row["id"]
     for dare in store.all("SELECT * FROM dares WHERE ? IN (attacker_id, defender_id, target_id) AND names!='{}'", me):
-        ended = {"state": "peace", "done_at": now, "flag_id": me} if dare["state"] in ("open", "guarded") else {}
+        ended = {"state": "peace", "done_at": now, "flag_id": me} if dare["done_at"] is None else {}
         _change(store, dare["id"], names=_named(dare, me, ""), **ended)
     for pair in store.all("SELECT a_id, b_id FROM dare_pairs WHERE ? IN (a_id, b_id)", me):
         _set_pair(store, me, pair["b_id"] if pair["a_id"] == me else pair["a_id"], flag=1)
@@ -379,14 +490,16 @@ def card(store, dare_id) -> Card:
         guard=dare["guard"] if over else None, line=dare["line"], crowd=bool(dare["crowd"]),
         targeted=dare["target_id"] is not None, votes=(votes.get(1, 0), votes.get(0, 0)), past=past(store, dare["attacker_id"]),
         score=tuple(score) if score else None, honor=tuple(after["honor"]) if after else None, moved=dare["moved"],
-        flagged=(names.get(str(dare["flag_id"])) or "") if dare["flag_id"] else None, version=dare["version"])
+        flagged=(names.get(str(dare["flag_id"])) or "") if dare["flag_id"] else None, version=dare["version"],
+        stake=dare["stake"], square=dare["chat"] == SQUARE, house=dare["defender_id"] == house(store),
+        message_id=dare["message_id"], pictured=bool(dare["pictured"]))
 
 
 def waiting(store, now) -> list:
     """The cards in the chats that are out of date and whose turn it is."""
     return [row["id"] for row in store.all(
-        "SELECT id FROM dares WHERE shown<version AND show_at<=? AND tries<? AND names!='{}' ORDER BY show_at, id",
-        now, TRIES)]
+        "SELECT id FROM dares WHERE shown<version AND show_at<=? AND tries<? AND names!='{}'"
+        " AND (chat IS NOT ? OR message_id IS NOT NULL) ORDER BY show_at, id", now, TRIES, SQUARE)]
 
 
 def shown(store, dare_id, version, arrived, now):
@@ -409,11 +522,11 @@ def to_nudge(store, now) -> list:
         "SELECT dares.id, dare_people.id AS person, dare_people.tg_id, defender_id FROM dares"
         " JOIN dare_people ON dare_people.id=attacker_id JOIN players ON players.tg_id=dare_people.tg_id"
         " LEFT JOIN guards ON guards.player_id=players.id"
-        " WHERE done_at>? AND done_at<=? AND state='caught' AND dares.nudged=0 AND dare_people.nudged<?"
+        " WHERE done_at>? AND done_at<=? AND state='caught' AND dares.chat IS NOT ? AND dares.nudged=0 AND dare_people.nudged<?"
         " AND players.dm=1 AND players.banned=0 AND COALESCE(guards.quiet, 0)=0"
         " AND NOT EXISTS(SELECT 1 FROM dares AS newer WHERE newer.attacker_id=dares.attacker_id"
         "                AND newer.created_at>dares.done_at) ORDER BY done_at DESC, dares.id DESC",
-        now - DAY, now - NUDGE_AFTER, today)
+        now - DAY, now - NUDGE_AFTER, SQUARE, today)
     with store.tx():
         for row in rows:
             store.run("UPDATE dares SET nudged=1 WHERE id=?", row["id"])
@@ -433,12 +546,12 @@ def rate(store, now) -> tuple | None:
         "SELECT COUNT(*), COUNT(CASE WHEN EXISTS(SELECT 1 FROM dares AS next WHERE next.parent_id=dares.id"
         "  AND +next.attacker_id=CASE dares.state WHEN 'caught' THEN dares.attacker_id ELSE dares.defender_id END"
         "  AND next.created_at<=dares.done_at+?) THEN 1 END)"
-        " FROM dares WHERE state IN ('passed', 'caught') AND done_at+?<=?", DAY, DAY, now)
+        " FROM dares WHERE state IN ('passed', 'caught') AND done_at+?<=? AND defender_id!=?", DAY, DAY, now, house(store))
     return (round(100 * revenges / cards), cards) if cards else None
 
 
 def numbers(store) -> dict:
     cards, finished = store.one("SELECT COUNT(*), COUNT(CASE WHEN state IN ('passed', 'caught') THEN 1 END) FROM dares")
     people = store.one("SELECT COUNT(*) FROM (SELECT attacker_id FROM dares UNION SELECT defender_id FROM dares"
-                       " WHERE defender_id IS NOT NULL UNION SELECT person_id FROM dare_votes)")[0]
+                       " WHERE defender_id!=? UNION SELECT person_id FROM dare_votes)", house(store))[0]
     return {"cards": cards, "finished": finished, "people": people}
