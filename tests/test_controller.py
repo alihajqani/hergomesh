@@ -463,6 +463,7 @@ def test_the_owner_sees_who_played_and_who_came_back():
     assert town.sent[-1].text == words.stats({
         "players": 2, "today": 0, "week": 2, "next_day": (50, 2), "next_week": None, "dares": {"cards": 0, "finished": 0, "people": 0, "rate": None}, "answered": None, "daily": None, "invited": 0,
         "neighborhoods": 1, "removed": 0, "crew": 2, "layers": [], "reports": 0,
+        "crew_jobs": {"free": 0, "look": 0, "used": None},
         "jobs": (0, 0), "again": None})
     town.dm(11, "/stats")
     assert town.sent[-1].text == words.HELP

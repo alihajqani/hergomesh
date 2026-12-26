@@ -2,7 +2,7 @@
 
 import statistics
 
-from hergomesh.game import daily, dares, square
+from hergomesh.game import crew, daily, dares, square
 
 DAY = 86400
 # Opening a job is free, so a look at one is not an operation. A job counts from its first step.
@@ -81,6 +81,7 @@ def report(store, now, with_square=False) -> dict:
         "answered": _answered(store),
         "dares": dares.numbers(store) | {"rate": dares.rate(store, now)},
         "square": square.week(store, now) if with_square else None,
+        "crew_jobs": crew.week(store, now),  # of the people of a dare; "crew" is the size of a heist
         "daily": _daily(store, today),
         "invited": int(store.meta_get("invited") or 0),
         "removed": int(store.meta_get("removed") or 0),

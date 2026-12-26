@@ -1,6 +1,6 @@
 # The crew («نوچه»): what a dare is really about
 
-Status: approved by the owner on 2026-12-26, who also chose the sign 🧌; not built yet. It
+Status: approved by the owner on 2026-12-26, who also chose the sign 🧌; built the same day, not played yet. It
 replaces honor («آبرو») on every dare, in the square and in other chats.
 
 ## Why

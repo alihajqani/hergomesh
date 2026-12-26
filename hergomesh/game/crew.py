@@ -59,3 +59,18 @@ def may_look(store, player_id, now) -> bool:
     except Refused:
         return False
     return True
+
+
+def week(store, now) -> dict:
+    """The jobs of the last seven days, and in `used` how many of the people who finished a round in that time gave
+    one: (percent, people). Most of these people are not players, and that is what the number is for."""
+    since = now - 7 * DAY
+    jobs = dict(store.all("SELECT kind, COUNT(*) FROM crew_jobs WHERE at>? GROUP BY kind", since))
+    people, used = store.one(
+        "WITH done AS (SELECT attacker_id, defender_id FROM dares WHERE state IN ('passed', 'caught') AND done_at>?)"
+        " SELECT COUNT(*), COUNT(CASE WHEN EXISTS(SELECT 1 FROM players JOIN crew_jobs ON player_id=players.id"
+        "  WHERE players.tg_id=dare_people.tg_id AND at>?) THEN 1 END) FROM dare_people"
+        " WHERE id!=? AND id IN (SELECT attacker_id FROM done UNION SELECT defender_id FROM done)",
+        since, since, dares.house(store))
+    return {"free": jobs.get("free", 0), "look": jobs.get("look", 0),
+            "used": (round(100 * used / people), people) if people else None}

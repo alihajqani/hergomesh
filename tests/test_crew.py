@@ -157,3 +157,26 @@ def test_leaving_deletes_the_jobs(city):
     crew.look(city.store, city.me, NOW)
     leave.go(city.store, city.me, NOW, "g", "s")
     assert city.store.one("SELECT COUNT(*) FROM crew_jobs")[0] == 0
+
+
+def test_the_week_counts_who_finished_a_round_and_used_a_crew(city):
+    """Three people finish rounds, one of them only against the night guard. One of them plays in the city."""
+    store, tg_id = city.store, city.player()["tg_id"]
+    nobody = {"free": 0, "look": 0, "used": None}
+    assert crew.week(store, NOW) == nobody
+
+    def rounds(one, two, times=1):
+        for _ in range(times):
+            store.run("INSERT INTO dares(inline_id, state, attacker_id, defender_id, claim, real, line, crowd, chat, names,"
+                      " created_at, ends_at, done_at) VALUES(?,'passed',?,?,'door','door',0,1,'group','{}',?,?,?)",
+                      f"i{store.one('SELECT COUNT(*) FROM dares')[0]}", one, two, NOW, NOW, NOW)
+    me, friend, alone = (dares.person(store, who) for who in (tg_id, 902, 903))
+    rounds(me, friend, 2)
+    rounds(alone, dares.house(store))
+    crew.look(store, city.me, NOW)
+    city.jail()
+    crew.free(store, city.me, NOW)
+    other = store.create_player(904, "Dog", now=0)["id"]  # uses a crew without a round
+    store.run("INSERT INTO crew_jobs(player_id, kind, at) VALUES(?,'free',?)", other, NOW)
+    assert crew.week(store, NOW) == {"free": 2, "look": 1, "used": (33, 3)}
+    assert crew.week(store, NOW + 8 * DAY) == nobody

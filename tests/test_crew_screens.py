@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from fakes import Dice
+from hergomesh import stats
 from hergomesh.bot import texts as words
 from hergomesh.bot.messages import Edit
 from hergomesh.game import crew, dares, leave, operations as ops
@@ -211,3 +212,19 @@ def test_the_buttons_are_private():
     for data in ("crew", "crewfree", "crewlook"):
         assert town.tap(20, data) == words.BAD_BUTTON
     assert count(town) == 10
+
+
+# ---- the owner's numbers and what we say about a player
+
+def test_the_owner_sees_what_the_crew_does():
+    town = town_with()
+    tap(town, "crewlook")
+    numbers = stats.report(town.store, town.now)
+    assert numbers["crew_jobs"] == {"free": 0, "look": 1, "used": None} and numbers["crew"] == 0
+    assert "🧌 نوچه‌ها در ۷ روز: ۰ بار زندان، ۱ بار شناسایی." in words.stats(numbers)
+    del numbers["crew_jobs"]
+    assert "نوچه" not in words.stats(numbers)
+
+
+def test_the_player_hears_that_the_crew_is_kept_and_deleted():
+    assert "نوچه‌هات" in words.PRIVACY and "نوچه‌هات" in words.leave_ask(7, False)

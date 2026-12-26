@@ -15,7 +15,7 @@ Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.
 
 Operations, places that get harder after each win, offices, fights between players, the plan of the day, the new newspaper, "who did it?" and the officer who remembers are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. On one trial with the real model, written plans of the day were read fairly in 5 of 5 puzzles.
 
-The square is built and tested without Telegram; no evening has been played there yet.
+The square is built and tested without Telegram; no evening has been played there yet. The same goes for the crew.
 
 The dare is built and tested without Telegram. It has not been sent in a real chat yet, and it needs two settings in BotFather (see Setup).
 
@@ -177,7 +177,7 @@ python3 scripts/journal_export.py 2026-12-21 -o day.md
 
 `/privacy` tells players what the game keeps, who sees it and that their texts go to a model service. The same screen, or `/forget`, deletes the account after a second question:
 
-- **Gone at once:** nickname, coins, skills, tools, office, and the text of their own stories.
+- **Gone at once:** nickname, coins, crew, skills, tools, office, and the text of their own stories.
 - **Gone within minutes:** their messages in groups and in the channel, and their lines in the journal. If that fails, the owner gets an alarm and it is tried again every hour.
 - **After 7 days:** the Telegram id. Until then nobody can start again, so that deleting is no way to collect the first coins twice. For a banned player the id stays, or leaving would lift the ban.
 - **Stays:** numbers without a name, stories of a whole crew, where "somebody who left the city" stands in place of the name, and the daily copies for 14 days.
@@ -210,7 +210,7 @@ Every player also has an officer, always the same one, who brings up the last me
 Write the name of the bot and a space in any chat, or tap «🥊 کُری» in the private chat. A list opens that only you see: which way you claim (door, window, roof) and which way you really take. A tap sends the card from your own account.
 
 - The rival places the guard with one tap. In a group the others vote whether the claim is true, and the result comes a minute after the guard; in a chat of two it comes at once. It replaces the text of the same card.
-- It is about honor, not coins: 1 for getting through, 2 for catching somebody. Everybody has 10 on Saturday, and nobody can take more than 3 a day from the same person. The score of the two counts every round.
+- The stake is the crew, not coins (see below): one for getting through, two for catching somebody. Nobody can take more than 3 a day from the same person. The score of the two counts every round.
 - «تلافی» under a result opens the list again, for the same rival. «پرچم سفید» ends the quarrel.
 - A card is open for 24 hours. There are no dice and no model.
 
@@ -218,15 +218,26 @@ The card shows the Telegram name of the two who play, because their friends have
 
 `/stats` shows how many of 100 finished cards got a revenge within a day. The target is 40; under 25 means that the card itself has to change.
 
+### The crew
+
+A «نوچه» 🧌 is a small-time helper that people win and lose in dares. One of them does one job in the city and is gone:
+
+- **Goes to jail** instead of the player, who is free at once. The button is under every message about jail.
+- **Goes scouting** for the open job and surely finds the next thing, without dice or energy. The button is on the card of the job.
+
+A player can give out three jobs a day; the day starts at 03:30 in Tehran. Everybody starts with 10. On Saturday whoever has fewer than 10 has 10 again, and whoever has more keeps them. They cannot be bought or sold. `/me` shows how many there are; the link under every finished card, `t.me/<bot>?start=crew`, opens their screen, also for somebody who was never in the city.
+
+`/stats` shows how many of the people who finished a round in seven days used one. After two weeks a third is good. The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-26-crew-design.md).
+
 ## The square
 
 One group for the whole city («میدون»), open from 21:15 to 21:45 in Tehran. For the rest of the day nobody can write there; the newspaper comes at 21:00.
 
-- Somebody writes «کُری» or «کُری ۲». The number is the stake, 1 to 3 honor. The bot answers with a card on which this person secretly picks what to say and whether it is true.
+- Somebody writes «کُری» or «کُری ۲». The number is the stake, 1 to 3 of the crew. The bot answers with a card on which this person secretly picks what to say and whether it is true.
 - The card then has an empty seat. The first who places the guard is the rival; the others have 30 seconds to vote. Getting through wins the stake, a right guard twice the stake.
-- After 90 seconds without a rival the night guard sits down. He is a bot, says so, moves no honor and learns the habits of each player from their last ten rounds there.
+- After 90 seconds without a rival the night guard sits down. He is a bot, says so, takes nothing, gives one of the crew for the first win of a night, and learns the habits of each player from their last ten rounds there.
 - After 12 requests to the group in a minute, new votes are counted but only shown when there is room again, or with the result.
-- One open card for each person and four in the square. Nobody can take more than 6 honor a day from the same person there.
+- One open card for each person and four in the square. Nobody can take more than 6 of the crew a day from the same person there.
 - «خبرم کن» in the pinned message brings one private message a night, at 21:10.
 
 The square is no neighborhood: no heists, no court. The bot reads only «کُری» and `/start` there and stores nothing else.
@@ -257,7 +268,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Private | `/paper` | the last newspaper |
 | Private | `/plan text` | the same as just writing the text; use `#nickname` to attack someone, who then has 10 minutes to answer. Without a text: your operation or the jobs |
 | Private | `/people` | other players, to rob, attack, put a bounty on, bail out or break out of jail |
-| Private | `/me` | coins, energy, skills, tools, jail, your weakness, the offices of your neighborhood, and the guard that answers attacks for you |
+| Private | `/me` | coins, energy, the crew, skills, tools, jail, your weakness, the offices of your neighborhood, and the guard that answers attacks for you |
 | Private | `/nick name` | change your nickname |
 | Private | `/privacy`, `/forget` | what the game keeps about you, and deleting your account |
 | Private | `/bounty name coins` | put a bounty on someone |
@@ -266,7 +277,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Group | `/heist` | start a group heist |
 | Group | `/here` | make this group your neighborhood |
 | Group (admin) | `/settings on`, `off` or minutes | turn events on or off, or set the time between them |
-| Owner | `/stats` | players, return rates, neighborhoods, the revenge rate of the dares and the evenings of the square |
+| Owner | `/stats` | players, return rates, neighborhoods, the revenge rate of the dares, the evenings of the square and what the crew did |
 | Owner | `/report` | the last hour, told by the model |
 | Owner | `/scenes` | the newest scenes that players made |
 | Owner | `/drop number` | remove a scene from the city; started operations go on |
