@@ -4,7 +4,7 @@ Status: approved by the owner on 2026-12-26, not built yet. The direction: a nig
 cards with an empty seat, and a night guard who takes the seat when nobody does.
 
 **Changed later:** the stake is no longer honor but the crew, and the first win of a night against the night guard counts.
-See [the crew](2026-12-26-crew-design.md), which waits for approval.
+See [the crew](2026-12-26-crew-design.md).
 
 ## Why
 

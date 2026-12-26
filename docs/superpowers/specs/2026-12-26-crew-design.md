@@ -1,6 +1,6 @@
 # The crew («نوچه»): what a dare is really about
 
-Status: written on 2026-12-26, waits for the owner's approval. The owner chose the direction («نوچه خوبه»). It
+Status: approved by the owner on 2026-12-26, who also chose the sign 🧌; not built yet. It
 replaces honor («آبرو») on every dare, in the square and in other chats.
 
 ## Why
@@ -29,12 +29,12 @@ A **نوچه** is a small-time helper. Everybody has some, and people bet them:
 🛡 سارا گرفتش!
 نیما از پنجره اومد و صاف خورد به نگهبان. بلوف زده بود، ولی دستش رو خوندن.
 
-🧢 ۴ تا از نوچه‌های نیما رفتن پیش سارا. الان نیما ۶ تا داره و سارا ۱۴ تا.
+🧌 ۴ تا از نوچه‌های نیما رفتن پیش سارا. الان نیما ۶ تا داره و سارا ۱۴ تا.
 📒 حساب دونفره: نیما ۰، سارا ۴
 
 [ 🥊 تلافی ]
 [ 🏳 پرچم سفید ]
-[ 🧢 نوچه‌هام به چه دردی می‌خورن؟ ]
+[ 🧌 نوچه‌هام به چه دردی می‌خورن؟ ]
 ```
 
 The last button is a link to the private chat with the bot. It is under every finished card, also for people who are not
@@ -50,7 +50,7 @@ One نوچه does one job and is gone. In private chat only:
 | **می‌ره شناسایی** | on the card of a job | it surely finds the next thing: an obstacle, a secret or a hint | 1 energy (half an hour) and a roll that fails about three times in ten |
 
 - **At most three jobs a day.** The day starts at 03:30, as everywhere in the game.
-- `/me` shows «🧢 نوچه: ۱۲». The button there and the link under the cards open one screen: how many there are, how many
+- `/me` shows «🧌 نوچه: ۱۲». The button there and the link under the cards open one screen: how many there are, how many
   jobs are left today, both jobs, and how to win more.
 - The buttons are there only when the job can be done now; from jail or hospital nobody can send a scout, as today. Somebody without a نوچه, or after three jobs, does not see
   them; the screen of the crew says why.
@@ -129,7 +129,7 @@ Both numbers are guesses of 2026-12-26.
 3. More than 10 stay on Saturday.
 4. The first win of a night against the night guard brings one.
 5. The link to the crew is under every finished card, also in chats of other people.
-6. The sign is 🧢.
+6. The sign is 🧌.
 
 ## Not known yet
 
