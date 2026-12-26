@@ -20,6 +20,7 @@ from hergomesh.bot.fight import Fights
 from hergomesh.bot.goodbye import Goodbye
 from hergomesh.bot.messages import Button, Card, Doors, Edit, Popup, Post, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
+from hergomesh.bot.square import Square
 from hergomesh.bot.today import Today
 from hergomesh.game import body, city, court, dares, fights, freetext, heist, leave, missions, officer, offices, opening, operations, plans, whodunit, world
 from hergomesh.game.errors import Refused, check_free
@@ -57,12 +58,12 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Goodbye):
+class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodbye):
     BIG_STORY = BIG_STORY
 
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
                  rng=None, clock=time.time, pause=asyncio.sleep, journal=None,
-                 link=None, backup=None):
+                 link=None, backup=None, square_id=None, square_link="", pictures=None):
         self.store = store
         self.referee = referee
         self.journal = journal  # None: nothing is recorded or reported
@@ -75,6 +76,10 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Goodbye):
         self._backup_at = float("-inf")  # when to look at the copies again
         self.inline = False  # the owner turned inline mode on, so there are dares
         self._showing = set()  # dares whose card is being edited
+        self.square_id = square_id  # the group for the whole city; None: there is none
+        self.square_link = square_link  # the way in, for people in other chats
+        self.pictures = pictures or {}  # of the cards in the square: "seat", "passed" and "caught"
+        self._refused = set()  # pictures that Telegram did not take
         self._forgot_at = float("-inf")  # when old names were last deleted
         self._erasing = set()  # players who left and whose old messages are being removed
         self._erase_at = float("-inf")  # when to try that again after a failure
@@ -708,10 +713,10 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Goodbye):
         self.store.run("UPDATE neighborhoods SET events_on=1 WHERE id=?", hood["id"])
         await self._send(chat_id, texts.group_intro(hood["name"]), self._group_menu())
 
-    def _repeated(self, *key) -> bool:
+    def _repeated(self, *key, every=COOL_DOWN) -> bool:
         """True if this was answered a moment ago, so that nobody can make the bot flood."""
         now = self.clock()
-        if now - self._answered.get(key, -COOL_DOWN) < COOL_DOWN:
+        if now - self._answered.get(key, float("-inf")) < every:
             return True
         self._answered[key] = now
         return False

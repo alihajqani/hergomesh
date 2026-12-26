@@ -230,7 +230,7 @@ def open_square(store, tg_id, name, stake, now, again=None) -> int:
         raise Refused("square_range")
     with store.tx():
         me = person(store, tg_id)
-        if stake > 1 and honor(store, me, now) < CAUGHT * stake:
+        if stake > highest_stake(store, tg_id, now):
             raise Refused("square_poor")
         if store.one("SELECT 1 FROM dares WHERE attacker_id=? AND done_at IS NULL AND chat=?", me, SQUARE):
             raise Refused("square_one")
@@ -252,8 +252,35 @@ def posted(store, dare_id, message_id, pictured):
 
 
 def drop(store, dare_id):
-    """The card did not reach the chat, so it never was there."""
-    store.run("DELETE FROM dares WHERE id=?", dare_id)
+    """The card did not reach the chat, so it never was there. A tap on it would have proved that it did."""
+    store.run("DELETE FROM dares WHERE id=? AND message_id IS NULL", dare_id)
+
+
+def found(store, dare_id, message_id, pictured):
+    """Somebody tapped the card, so this is its message. The number is lost when the bot stops right after sending."""
+    store.run("UPDATE dares SET message_id=?, pictured=? WHERE id=? AND message_id IS NULL",
+              message_id, int(pictured), dare_id)
+
+
+def in_square(store, dare_id) -> bool:
+    return bool(store.one("SELECT 1 FROM dares WHERE id=? AND chat=?", dare_id, SQUARE))
+
+
+def highest_stake(store, tg_id, now) -> int:
+    """A player must be able to pay twice the stake. The lowest one is for everybody."""
+    has = honor(store, person(store, tg_id), now)
+    return max([stake for stake in square.STAKES if has >= CAUGHT * stake], default=square.STAKES[0])
+
+
+def plays(store, dare_id, tg_id) -> bool:
+    """Whether this is one of the two people of a finished round."""
+    return _other(_row(store, dare_id), person(store, tg_id)) is not None
+
+
+def secret(store, dare_id) -> tuple:
+    """(what the author claims, the way they take). Only for the author."""
+    dare = _row(store, dare_id)
+    return dare["claim"], dare["real"]
 
 
 def _own(store, dare_id, tg_id):

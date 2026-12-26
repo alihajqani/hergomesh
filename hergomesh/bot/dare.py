@@ -114,7 +114,7 @@ class Dares:
             return texts.dare_popup(card)
         if card.state != "guarded":
             raise Refused("dare_over")
-        return (texts.DARE_GUARDED if placed else texts.DARE_STILL).format(
+        return (texts.DARE_GUARDED[card.square] if placed else texts.DARE_STILL).format(
             texts.DARE_AT[dares.guard(self.store, dare_id)])
 
     # ---- the card in the chat
@@ -128,8 +128,9 @@ class Dares:
         try:
             card = dares.card(self.store, dare_id)
             version = card.version
-            arrived = await self.out(Card(dares.inline_id(self.store, dare_id), texts.dare(card),
-                                          self._dare_buttons(card), texts.dare_note(card)))
+            arrived = await (self._show_square(card) if card.square else self.out(
+                Card(dares.inline_id(self.store, dare_id), texts.dare(card), self._dare_buttons(card),
+                     texts.dare_note(card))))
         except Exception:  # one broken card must not stop the others
             log.exception("showing dare %s failed", dare_id)
         finally:

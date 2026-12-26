@@ -7,12 +7,12 @@ import pytest
 pytest.importorskip("aiogram")
 
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.methods import EditMessageMedia, EditMessageText, SendMessage, SendPhoto, SetChatPermissions
+from aiogram.methods import AnswerCallbackQuery, EditMessageMedia, EditMessageText, SendMessage, SendPhoto, SetChatPermissions
 
 from hergomesh.bot.messages import Button, Doors, Post
 from hergomesh.journal import Journal
 from test_controller import Town
-from test_dare_telegram import outbox
+from test_dare_telegram import Room, outbox
 
 SQUARE = -1007
 ROWS = ((Button("yes", "s:1:g0", style="success"), Button("no", "s:1:x", style="danger"), Button("plain", "s:1:v1")),)
@@ -82,3 +82,46 @@ def test_the_journal_gets_no_name_from_a_card(tmp_path):
     town.run(town.app.out(Doors(SQUARE, True)))
     written = "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
     assert "card 1 is open" in written and "Nima" not in written and str(SQUARE) not in written
+
+
+# ---- through the dispatcher
+
+class Plaza(Room):
+    def __init__(self, square_id=SQUARE):
+        super().__init__()
+        self.app.square_id = square_id
+        self.app.clock = lambda: 20_005 * 86_400 + 64_200.0
+        self.chat = {"id": SQUARE, "type": "supergroup", "title": "the square"}
+
+    def say(self, text, tg_id=7, chat=None, **extra):
+        before = len(self.telegram.requests)
+        self.message(tg_id, text, chat=chat or self.chat, **extra)
+        return self.telegram.requests[before:]
+
+
+def test_one_word_opens_a_card_and_a_tap_plays_it():
+    room = Plaza()
+    [card] = room.say("کُری ۲")
+    assert isinstance(card, SendMessage) and card.chat_id == SQUARE and "Real Name" in card.text
+    room.tap(7, card.reply_markup.inline_keyboard[0][0].callback_data, message_id=1, chat=room.chat)
+    [edit] = room.telegram.of(EditMessageText)
+    assert edit.message_id == 1 and room.telegram.of(AnswerCallbackQuery)[-1].show_alert
+    assert room.store.player_by_tg(7) is None and room.store.one("SELECT COUNT(*) FROM neighborhoods")[0] == 1
+
+
+def test_nothing_else_that_is_written_there_is_read(tmp_path):
+    room = Plaza()
+    room.app.journal = Journal(tmp_path)
+    assert room.say("سلام، کُری نداریم؟") == [] and room.say("کُری", is_bot=True) == []
+    assert room.say("کُری", sender_chat=room.chat) == [] and room.say("کُری", tg_id=1087968824, sender_chat=room.chat) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("square_id", [SQUARE, None])
+def test_the_word_means_nothing_in_other_groups(square_id):
+    room = Plaza(square_id)
+    assert room.say("کُری", chat={"id": -1001, "type": "supergroup", "title": "g"}) == []
+
+
+def test_without_the_setting_there_is_no_square():
+    assert Plaza(None).say("کُری") == []

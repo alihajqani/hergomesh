@@ -1,0 +1,133 @@
+"""The square on its cards: the word that opens one, and the taps. A part of `App`.
+
+The rules are in `game/dares.py` and `game/square.py`; how a card is kept up to date is in `bot/dare.py`.
+Cards show Telegram names, so the journal gets notes and popups, which have none.
+"""
+
+import logging
+import re
+
+from hergomesh.bot import texts
+from hergomesh.bot.messages import Button, Popup, Post, Send
+from hergomesh.game import dares, square
+from hergomesh.game.errors import Refused
+
+log = logging.getLogger(__name__)
+
+_BUTTON = re.compile(r"s:(\d{1,15}):(p[0-5]|x|g[012]|v[01]|f|r|n[1-3])")
+SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
+SEAT = "seat"  # the picture of every card that has no result
+
+
+class Square:
+    def _square_buttons(self, card):
+        return tuple(tuple(Button(label, f"s:{card.id}:{act}", style=style) for label, act, style in row)
+                     for row in texts.square_buttons(card))
+
+    # ---- a new card
+
+    async def square_text(self, tg_id, name, text):
+        """Somebody wrote in the square. Only a call for a duel is read."""
+        stake = square.stake_of(text)
+        if stake is None or self._kept_out(tg_id):
+            return
+        self._record("player", texts.square_call(stake), tg_id)
+        try:
+            dare_id = self._new_card(tg_id, name, stake)
+        except Refused as refused:
+            if not self._repeated("square", refused.code, every=SAY_AGAIN):
+                await self.out(Send(self.square_id, texts.REFUSED[refused.code]))
+            return
+        await self._post_card(dare_id)
+
+    def _new_card(self, tg_id, name, stake, again=None) -> int:
+        now = self.clock()
+        if not square.is_open(now):
+            raise Refused("square_closed")
+        return dares.open_square(self.store, tg_id, name, stake, now, again)
+
+    def _affordable(self, tg_id, stake):
+        """The stake of a button, or less when the honor of this player is not enough for it."""
+        return min(stake, dares.highest_stake(self.store, tg_id, self.clock()))
+
+    async def _post_card(self, dare_id):
+        card = dares.card(self.store, dare_id)
+        seat = None if SEAT in self._refused else self.pictures.get(SEAT)
+        message_id, picture = await self._first_that_arrives(card, None, (SEAT, seat), (None, None))
+        if message_id is None:
+            dares.drop(self.store, dare_id)
+        else:
+            dares.posted(self.store, dare_id, message_id, picture is not None)
+
+    # ---- pictures
+
+    async def _show_square(self, card):
+        """Edit a card. A message with a picture keeps one, a message without one never gets it."""
+        if not card.pictured:
+            return (await self._first_that_arrives(card, card.message_id, (None, None)))[0]
+        kind = card.state if card.state in self.pictures and card.state not in self._refused else SEAT
+        return (await self._first_that_arrives(card, card.message_id, (kind, self.pictures.get(kind)),
+                                               (SEAT, self.pictures.get(SEAT))))[0]
+
+    async def _first_that_arrives(self, card, message_id, *pictures):
+        """(message id, picture). Telegram may refuse a picture: then the next one is tried, and the refused
+        one is left out until the next start. When nothing arrives, the picture was not the reason."""
+        text, buttons, note = texts.square_card(card), self._square_buttons(card), texts.dare_note(card)
+        tried, failed = [], []
+        for kind, picture in pictures:
+            if picture in tried:
+                continue
+            tried.append(picture)
+            arrived = await self.out(Post(self.square_id, message_id, text, buttons, picture, note))
+            if arrived is not None:
+                if failed:
+                    self._refused.update(failed)
+                    log.error("Telegram refused a picture of the square (%s); see scripts/banners.py", ", ".join(failed))
+                return arrived, picture
+            if self._offline():
+                break
+            failed.append(kind)
+        return None, None
+
+    # ---- taps
+
+    async def square_tap(self, tg_id, name, message_id, data, pictured=False) -> Popup:
+        found = _BUTTON.fullmatch(data)
+        if not found:
+            return Popup(texts.BAD_BUTTON)
+        shut = self._kept_out(tg_id)
+        if shut:
+            return Popup(shut)
+        dare_id, act = int(found[1]), found[2]
+        self._record("tap", texts.square_act(dare_id, act), tg_id)
+        try:
+            if act[0] == "n":
+                after = self._post_card(self._new_card(tg_id, name, self._affordable(tg_id, int(act[1]))))
+                popup = Popup(after=after)
+            elif not dares.in_square(self.store, dare_id):
+                popup = Popup(texts.DARE_GONE)
+            else:
+                dares.found(self.store, dare_id, message_id, pictured)
+                popup = self._square_act(dare_id, tg_id, name, act)
+        except Refused as refused:
+            popup = Popup(texts.REFUSED[refused.code])
+        if self.journal and popup.text:
+            self.journal.write("popup", popup.text)
+        return popup
+
+    def _square_act(self, dare_id, tg_id, name, act) -> Popup:
+        if act == "r":
+            if not dares.plays(self.store, dare_id, tg_id):
+                raise Refused("square_rival")
+            stake = self._affordable(tg_id, dares.card(self.store, dare_id).stake)
+            return Popup(after=self._post_card(self._new_card(tg_id, name, stake, again=dare_id)))
+        if act == "x":
+            dares.cancel(self.store, dare_id, tg_id, self.clock())
+            text = texts.SQUARE_CANCELLED
+        elif act[0] == "p":
+            way, bluff = divmod(int(act[1]), 2)
+            dares.pick(self.store, dare_id, tg_id, dares.WAYS[way], not bluff, self.clock())
+            text = texts.square_secret(*dares.secret(self.store, dare_id))
+        else:
+            text = self._dare_act(dare_id, tg_id, name, act)
+        return Popup(text, alert=act[0] not in "vx", after=self._show_dare(dare_id))

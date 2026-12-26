@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from hergomesh.game import daily
 from hergomesh.game.body import COACH_EVERY, DAY, FORGET_AFTER, TOP_LEVEL, TRAININGS
-from hergomesh.game.dares import CAUGHT, DAILY as HONOR_DAILY, PASSED, START as HONOR
+from hergomesh.game.dares import CAUGHT, DAILY as HONOR_DAILY, PASSED, SEAT, SQUARE_DAILY, START as HONOR, WAYS
 from hergomesh.game.freetext import PLAN_LIMIT
 from hergomesh.game.operations import GO_COST, GRAB_CHANCE, STEP_COST, WRITTEN_BONUS, called
 from hergomesh.game.opening import PAY as OPENING_PAY
@@ -108,6 +108,14 @@ REFUSED = {
     "dare_not_yours": "این تلافیه و مال یکی دیگه‌ست. تو رأی بده!",
     "dare_vote": "تو خودت وسط دعوایی! رأی مال تماشاچی‌هاست.",
     "dare_flag": "این دعوا مال تو نیست که پرچم سفید بزنی.",
+    "square_range": "شرط از ۱ تا ۳ آبروئه. مثلاً بنویس: کُری ۲",
+    "square_poor": "آبروت به این شرط نمی‌رسه؛ باید دو برابرش رو داشته باشی. «کُری ۱» همیشه هست!",
+    "square_one": "یه کُری باز داری. اول تکلیف اون معلوم بشه.",
+    "square_full": "میدون الان شلوغه! یه دقیقه‌ی دیگه بخون.",
+    "square_own": "این دکمه‌ها مال کسیه که کُری خونده.",
+    "square_late": "دیر شد! حریفت نشسته و دیگه نمی‌شه لغوش کرد.",
+    "square_rival": "این تلافی مال اون دو نفره. تو خودت بنویس: کُری",
+    "square_closed": "🌙 میدون هر شب ۲۱:۱۵ باز می‌شه.",
     "scene_limit": "امروز سه تا کار تازه ساختی. فردا باز هم بساز، یا یکی از کارهای شهر رو بردار.",
 }
 
@@ -1605,7 +1613,8 @@ DARE_LINES = {
 DARE_NOBODY = "⌛ یه شبانه‌روز گذشت و هیچ‌کس جرئت نکرد جلوی {} وایسه."
 DARE_NO_SHOW = "⌛ یه شبانه‌روز گذشت و حریف {} پیداش نشد."
 DARE_FLAGGED = "🏳 {} پرچم سفید زد و این دعوا تموم شد."
-DARE_GUARDED = "🛡 نگهبانت رفت {}. تا یه دقیقه‌ی دیگه معلوم می‌شه!"
+DARE_GUARDED = {False: "🛡 نگهبانت رفت {}. تا یه دقیقه‌ی دیگه معلوم می‌شه!",
+                True: "🛡 نگهبانت رفت {}. نیم دقیقه‌ی دیگه معلوم می‌شه!"}  # True: in the square
 DARE_STILL = "🛡 نگهبانت {} وایساده و جاش عوض نمی‌شه. یه کم صبر کن!"
 DARE_VOTED = {True: "رأیت ثبت شد: راست می‌گه", False: "رأیت ثبت شد: بلوفه"}
 DARE_FLAG_UP = "🏳 پرچم سفیدت بالاست. حریفت دیگه نمی‌تونه برات تلافی بفرسته، مگه خودت دوباره شروع کنی."
@@ -1670,14 +1679,14 @@ def _dare_votes(card):
 
 
 def _dare_honor(card, attacker, rival):
-    points = CAUGHT if card.state == "caught" else PASSED
+    points = (CAUGHT if card.state == "caught" else PASSED) * card.stake
     winner = rival if card.state == "caught" else attacker
     if card.moved:
         won = f"🎖 {fa(card.moved)} آبرو رسید به {winner}."
     elif card.honor[0 if card.state == "caught" else 1] == 0:
         won = "🎖 بازنده دیگه آبرویی نداشت که بره!"
     else:
-        won = f"🎖 از یه نفر روزی بیشتر از {fa(HONOR_DAILY)} آبرو نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
+        won = f"🎖 از یه نفر روزی بیشتر از {fa(SQUARE_DAILY if card.square else HONOR_DAILY)} آبرو نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
     return f"{won} الان {attacker} {fa(card.honor[0])} تا داره و {rival} {fa(card.honor[1])} تا."
 
 
@@ -1728,7 +1737,11 @@ def dare_act(dare_id, act):
 def dare_note(card):
     """The card without names, for the journal."""
     votes = f"، رأی‌ها: راست {fa(card.votes[0])}، بلوف {fa(card.votes[1])}" if sum(card.votes) else ""
+    if card.square:
+        votes += f"، سر {fa(card.stake)}، تو میدون" + ("، جلوی نگهبان شب" if card.house else "")
     return {
+        "picking": f"کارت کُری {fa(card.id)}: داره راهش رو انتخاب می‌کنه{votes}",
+        "cancelled": f"کارت کُری {fa(card.id)}: پشیمون شد{votes}",
         "open": f"کارت کُری {fa(card.id)} بازه{votes}",
         "guarded": f"کارت کُری {fa(card.id)}: نگهبان گذاشته شد{votes}",
         "passed": f"کارت کُری {fa(card.id)}: مهاجم رد شد{votes}",
@@ -1740,6 +1753,82 @@ def dare_note(card):
 # ---- the square
 
 DOORS = {True: "میدون باز شد", False: "میدون بسته شد"}
+BUTTON_SQUARE_NEW = "🥊 یه کُری تازه"
+SQUARE_HOUSE = "🌙 نگهبان شب"
+SQUARE_CANCELLED = "لغو شد"
+SQUARE_ALONE = "🌙 کسی ننشست، نگهبان شب جاش وایساد. (نگهبان شب رباته و آبرو جابه‌جا نمی‌کنه.)"
+
+
+def square_call(stake):
+    """What somebody wrote, for the journal."""
+    return f"کُری {fa(stake)}"
+
+
+def square_secret(claim, real):
+    """What the author hears after the choice. Nobody else sees it."""
+    if claim == real:
+        return f"🤫 می‌گی از {DARE_WAYS[claim]} میای و راست هم می‌گی. قیافه‌ت رو عادی نگه دار!"
+    return f"🤫 می‌گی از {DARE_WAYS[claim]} میای، ولی از {DARE_WAYS[real]} میای. لو نده!"
+
+
+def square_card(card):
+    attacker = dare_name(card.attacker)
+    rival = SQUARE_HOUSE if card.house else dare_name(card.rival, "حریف")
+    if card.state == "cancelled":
+        return f"🥊 {attacker} پشیمون شد و رفت."
+    if card.state == "peace":
+        return DARE_FLAGGED.format(dare_name(card.flagged))
+    title = f"🥊 کُری سر {fa(card.stake)} آبرو"
+    if card.state == "picking":
+        return (f"{title}\n\n{attacker}، از کجا میای؟ راست می‌گی یا بلوف؟\n"
+                "فقط خودت می‌فهمی کدوم رو زدی.")
+    if card.state in ("passed", "caught"):
+        score = _dare_score(card, attacker, rival)
+        parts = [title, SQUARE_ALONE if card.house else "", _dare_tale(card, attacker, rival), _dare_votes(card),
+                 score if card.house else f"{_dare_honor(card, attacker, rival)}\n{score}",
+                 DARE_FLAGGED.format(dare_name(card.flagged)) if card.flagged is not None else ""]
+        return "\n\n".join(part for part in parts if part)
+    lines = DARE_LINES[card.claim]
+    seat = "جای تو" if not card.targeted and card.state == "open" else rival
+    parts = [f"{title}\n{attacker}: «{lines[card.line % len(lines)]}»\nروبه‌روش: {seat}"]
+    if card.past[0]:
+        parts.append(f"📒 از {fa(card.past[0])} کُری قبلیش، {fa(card.past[1])} تا راست بوده.")
+    if card.state == "guarded":
+        parts.append(f"🛡 {rival} نگهبانش رو گذاشت! نیم دقیقه‌ی دیگه معلوم می‌شه.\nبقیه رأی بدین: راست می‌گه یا بلوفه؟")
+        return "\n\n".join(parts)
+    wins, pays = fa(PASSED * card.stake), fa(CAUGHT * card.stake)
+    if card.targeted:
+        parts.append(f"این تلافیه و فقط {rival} می‌تونه نگهبان بذاره.\n"
+                     f"رد بشه، {attacker} {wins} تا می‌گیره. گیر بیفته، {rival} {pays} تا.")
+    else:
+        parts.append(f"رد بشه، {attacker} {wins} تا می‌گیره. بگیریش، تو {pays} تا.\nنگهبان رو کجا می‌ذاری؟")
+    parts.append(f"تا {fa(SEAT)} ثانیه کسی ننشینه، {SQUARE_HOUSE} می‌شینه. بقیه هم رأی بدین!")
+    return "\n\n".join(parts)
+
+
+def square_buttons(card):
+    """Rows of (label, what it does, color)."""
+    if card.state == "picking":
+        return tuple(tuple((f"{icon} از {DARE_WAYS[way]}، {word}", f"p{2 * i + bluff}", None)
+                           for bluff, icon, word in ((0, "✅", "راست"), (1, "🎭", "بلوف"))) for i, way in enumerate(WAYS))
+    if card.state in ("open", "guarded"):
+        votes = tuple((dare_vote_label(honest, count), f"v{int(honest)}", None)
+                      for honest, count in zip((True, False), card.votes))
+        if card.state == "guarded":
+            return (votes,)
+        return (tuple((dare_guard_label(way), f"g{i}", "primary") for i, way in enumerate(WAYS)), votes,
+                (("✖️ لغو", "x", "danger"),))
+    if card.state in ("passed", "caught") and not card.house and card.flagged is None:
+        return ((BUTTON_REVENGE, "r", "success"),), ((BUTTON_FLAG, "f", None),)
+    return (((BUTTON_SQUARE_NEW, f"n{card.stake}", "success"),),)
+
+
+def square_act(dare_id, act):
+    """What somebody tapped, for the journal."""
+    what = {"n": "یه کُری تازه تو میدون", "r": "تلافی", "x": "لغو", "p": "انتخاب راه"}.get(act[0])
+    if act[0] == "n":
+        return what
+    return f"کُری {fa(dare_id)}، {what}" if what else dare_act(dare_id, act)
 
 
 # ---- what we know about a player, and leaving
@@ -1760,7 +1849,7 @@ PRIVACY = """🔐 چی ازت نگه می‌داریم؟
 • بقیه‌ی بازیکن‌ها لقبت، سکه‌هات و داستان کارهات رو می‌بینن. پس اسم واقعیت رو لقبت نکن.
 • چیزهایی که می‌نویسی و می‌زنی، با لقبت، می‌ره برای یه هوش مصنوعی که داوری می‌کنه، داستان می‌گه و خلاصه‌ی بازی رو برای مسئولش می‌نویسه. اون سرویس مال ما نیست. شناسه‌ی تلگرامت براش نمی‌ره.
 • اسم تلگرامت فقط روی کارت کُری میاد، اونم وقتی خودت بازی کنی. دو روز بعد از کارت، از پیش ما پاک می‌شه.
-• حرف‌های گروه رو نگه نمی‌داریم؛ فقط دستورهایی که با / شروع می‌شن.
+• حرف‌های گروه رو نگه نمی‌داریم؛ فقط دستورهایی که با / شروع می‌شن، و «کُری» تو میدون.
 
 اینا تا وقتی حساب داری می‌مونن. هر وقت خواستی، حذفش کن:"""
 

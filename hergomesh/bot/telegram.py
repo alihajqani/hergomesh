@@ -30,6 +30,7 @@ from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
 from hergomesh.bot.messages import Card, Doors, Edit, Popup, Post, Roll, Send
+from hergomesh.game import square
 from hergomesh.link import Link
 from hergomesh.referee import Referee
 from hergomesh.store import Store
@@ -227,9 +228,21 @@ def dispatcher(app) -> Dispatcher:
             return  # a card that somebody sent here
         await app.private_message(message.from_user.id, message.text)
 
+    def in_square(message):
+        return app.square_id is not None and message.chat.id == app.square_id
+
+    @router.message(in_square, F.from_user.is_bot.is_(False), ~F.sender_chat, F.text.func(square.stake_of).is_not(None))
+    async def call(message: Message):
+        await app.square_text(message.from_user.id, message.from_user.first_name, message.text)
+
     @router.message(F.chat.type.in_(GROUPS), F.from_user, F.text.startswith("/"))
     async def group(message: Message, bot: Bot):
         await _group_message(app, bot, message)
+
+    @router.callback_query(F.data.startswith("s:"), F.message.func(in_square))
+    async def square_tap(query: CallbackQuery):
+        await _answer_tap(query, app.square_tap(query.from_user.id, query.from_user.first_name, query.message.message_id,
+                                                query.data, bool(getattr(query.message, "photo", None))))
 
     @router.callback_query(F.data, F.message)
     async def tap(query: CallbackQuery):
