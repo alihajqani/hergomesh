@@ -86,7 +86,7 @@ def test_a_prisoner_always_has_something_to_do():
     tap(town, "cell:train")
     town.app.rng = Dice(0, 1)
     tap(town, "escape")
-    assert town.buttons(town.sent[-1]) == ["cell:plan"]  # this message had no button at all
+    assert town.buttons(town.sent[-1]) == ["crewfree", "cell:plan"]  # this message had no button at all
     town.dm(ME, words.KEY_JOBS)
     assert "cell:plan" in town.buttons(town.sent[-1])
 

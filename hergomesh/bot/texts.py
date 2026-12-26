@@ -1134,6 +1134,45 @@ def flee_result(result):
     return "\n".join([*lines, *remembered(result.change)])
 
 
+# ---- the crew
+
+BUTTON_CREW = "🧌 نوچه‌هام"
+
+
+def crew_free_label(count):
+    return f"🧌 یه نوچه بره جات ({fa(count)} تا داری)"
+
+
+def crew_look_label(count):
+    return f"🧌 نوچه بره شناسایی ({fa(count)} تا داری)"
+
+
+def crew_line(count):
+    return f"🧌 نوچه: {fa(count)}"
+
+
+def crew_freed(count):
+    return f"🧌 نوچه‌ت گفت «کار من بود» و رفت تو. تو آزادی! {fa(count)} تا نوچه مونده."
+
+
+def crew_looked(lead, count):
+    return f"🧌 نوچه‌ت رفت و با خبر برگشت:\n{_lead(lead)}\n{fa(count)} تا نوچه مونده."
+
+
+def crew_screen(count, left):
+    """How many there are, what they do, and how many jobs are left today."""
+    has = f"🧌 {fa(count)} تا نوچه داری." if count else "🧌 الان هیچ نوچه‌ای نداری."
+    jobs = min(count, left)
+    today = (f"امروز {'یه' if jobs == 1 else f'{fa(jobs)} تا'} کار دیگه می‌تونی ازشون بکشی.\n" if jobs else
+             "امروز دیگه نا ندارن. از ۳:۳۰ صبح دوباره می‌رن.\n" if count else "")
+    return (f"{has}\n\n"
+            "هر کدوم یه کار برات می‌کنه و می‌ره:\n"
+            "• می‌ره جات زندان و همون لحظه آزاد می‌شی.\n"
+            "• می‌ره شناسایی و حتماً یه چیزی از کارت می‌فهمه، بی‌تاس و بی‌انرژی.\n\n"
+            f"{today}نوچه رو تو کُری می‌بری یا می‌بازی. "
+            f"شنبه‌ها هر کی کمتر از {fa(CREW_START)} تا داره، دوباره {fa(CREW_START)} تا داره.")
+
+
 def belongings(skills, tools):
     lines = ["", "💪 " + "، ".join(f"{row['name']} {fa(row['level'])}" for row in skills)]
     if tools:
@@ -1609,7 +1648,7 @@ BUTTON_FLAG = "🏳 پرچم سفید"
 BUTTON_REVENGE = "🥊 تلافی"
 BUTTON_DARE_TOO = "🥊 من هم کُری می‌خونم"
 BUTTON_DARE_SEND = "🥊 یه چت انتخاب کن"
-BUTTON_CREW_WHY = "🧌 نوچه‌هام به چه دردی می‌خورن؟"
+BUTTON_CREW_WHY = "🧌 نوچه به چه کار میاد؟"
 DARE_AGAIN = "تلافی"  # the word that opens the list for a revenge
 DARE_FOR_RIVAL = "فقط برای حریف دست قبل"
 DARE_OFF = "🥊 کُری هنوز روشن نشده. یه کم دیگه بیا."

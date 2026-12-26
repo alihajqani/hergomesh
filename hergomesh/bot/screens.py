@@ -100,6 +100,7 @@ class Screens:
         await self._finish(tg_id, message_id, f"{note}\n\n{text}" if note else text, (
             *(row for row in rows if row[0].data != "card"),  # this is the card
             (Button(texts.BUTTON_SCOUT, "scout"), Button(texts.BUTTON_GYM, "gym")),
+            *self._crew_look_rows(player["id"]),
             (Button(texts.BUTTON_SHOP, "shop"), Button(texts.BUTTON_GO, "go")),
             *(((Button(texts.BUTTON_PLACES, "places"),),) if operations.movable(job) and self._other_hoods(job) else ()),
             (Button(texts.BUTTON_DROP, "drop"), Button(texts.BUTTON_REPORT_SCENE, f"flag:{job.scene_id}"))), note)

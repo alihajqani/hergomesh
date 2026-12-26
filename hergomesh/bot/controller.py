@@ -12,8 +12,9 @@ from collections import deque
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, detective, duty, fight, goodbye, screens, square, texts, today
+from hergomesh.bot import arrival, crew, detective, duty, fight, goodbye, screens, square, texts, today
 from hergomesh.bot.arrival import Arrival
+from hergomesh.bot.crew import Crew
 from hergomesh.bot.dare import Dares
 from hergomesh.bot.detective import Detective
 from hergomesh.bot.duty import Duty
@@ -24,6 +25,7 @@ from hergomesh.bot.screens import Screens
 from hergomesh.bot.square import Square
 from hergomesh.bot.today import Today
 from hergomesh.game import body, city, court, dares, fights, freetext, heist, leave, missions, officer, offices, opening, operations, plans, whodunit, world
+from hergomesh.game import crew as crew_rules
 from hergomesh.game.errors import Refused, check_free
 from hergomesh.journal import ACTOR, known_as
 from hergomesh.game.rules import (BAIL_COST, ESCAPE_NEED, ROB_DIFFICULTY, ROLES, SIDES, Odds, chain_bonus, fa,
@@ -46,11 +48,11 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
            "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS,
-           **today.BUTTONS, **detective.BUTTONS, **square.BUTTONS, **goodbye.BUTTONS}
+           **today.BUTTONS, **detective.BUTTONS, **square.BUTTONS, **crew.BUTTONS, **goodbye.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
                *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS, *today.BUTTONS,
-               *detective.PRIVATE, *square.BUTTONS, *goodbye.BUTTONS}
+               *detective.PRIVATE, *square.BUTTONS, *crew.BUTTONS, *goodbye.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -59,7 +61,7 @@ ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodbye):
+class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew, Goodbye):
     BIG_STORY = BIG_STORY
 
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
@@ -301,12 +303,12 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         return (Button(texts.BUTTON_HEIST, "heist"), *self._plan_button())
 
     def _escape_rows(self, player_id):
-        """What is left to do in jail: the way out, while this player still has a try, and the cell."""
+        """What is left to do in jail: the ways out, a try with the dice or one of the crew, and the cell."""
         if self.store.player(player_id)["jail_until"] <= self.clock():
             return ()
         out = ((Button(texts.BUTTON_ESCAPE, "escape"),),)
         return (*(out if plans.may_escape(self.store, player_id, self.clock()) else ()),
-                *self._cell_rows(player_id), *self._plan_rows(player_id))
+                *self._crew_free_rows(player_id), *self._cell_rows(player_id), *self._plan_rows(player_id))
 
     def _group_menu(self):
         return (self._again_row(),
@@ -437,6 +439,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         if command == "/start" and arg == "square" and self.square_id is not None:
             await self._start_calls(tg_id, player)
             return
+        if command == "/start" and arg == "crew":
+            await self._start_crew(tg_id, player, is_new)
+            return
         if command == "/start" and arg == "daily":  # from the card of a friend
             if opening.fresh(self.store, player["id"]):
                 await self._reply(tg_id, texts.arrival(player["nickname"]))
@@ -460,7 +465,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
             await self._reply(tg_id, self._me(player),
                               (*self._escape_rows(player["id"]),
                                (Button(texts.BUTTON_GYM, "gym"), Button(texts.BUTTON_OFFICES, "offices")),
-                               (Button(texts.BUTTON_WATCH, "watch"), Button(texts.BUTTON_NICK, "write:nick"))))
+                               (Button(texts.BUTTON_WATCH, "watch"), Button(texts.BUTTON_NICK, "write:nick")),
+                               (Button(texts.BUTTON_CREW, "crew"),)))
             return
         elif command == "/people":
             await self._people(tg_id, player)
@@ -513,6 +519,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         hood = self.store.neighborhood(player["neighborhood_id"])["name"]
         met = officer.about(self.store, player["id"], self.clock())
         return "\n".join((texts.profile(player, hood, title, energy, self.clock()),
+                          texts.crew_line(crew_rules.count(self.store, player["id"], self.clock())),
                           *((texts.officer_about(met),) if met["met"] else ()),
                           texts.belongings(body.skills(self.store, player["id"]),
                                            body.tools(self.store, player["id"])),
