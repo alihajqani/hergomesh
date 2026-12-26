@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from hergomesh.bot import texts
+from hergomesh.game.rules import fa
 
 GAP = 30 * 60
 _PLAYER = re.compile(r"^بازیکن (\d+) «")  # \d matches Persian digits, and int() reads them
@@ -38,6 +39,8 @@ BUTTONS = {
 }
 _TABS = {"city": "شهر", "hoods": "محله‌ها", "play": "بنویس", "folk": "آدم‌ها", "me": "من"}
 _PLACES = {"cafe": "کافه", "hood": "محله", "gym": "باشگاه", "bazaar": "بازار", "jail": "زندان", "clinic": "درمونگاه"}
+_INTRO = {"done": "معرفی، دکمه‌ی آخر"}
+_STEPS = {"scout", "go", "early", "all", "gym", "train", "buy", "grab", "shop"}  # a step of an operation
 _PAGE = {"open": "باز کردن مینی‌اپ", "back": "برگشتن به مینی‌اپ", "hide": "بستن مینی‌اپ", "group": "افزودن به گروه",
          "link": "لینک بیرون از صفحه"}
 
@@ -81,6 +84,8 @@ class Study:
     used: Counter = field(default_factory=Counter)  # buttons, commands and texts
     shown: Counter = field(default_factory=Counter)  # tabs and places of the page
     blocked: list = field(default_factory=list)
+    # The funnel of the intro: step -> the players who took it, each once however often they watched.
+    intro: dict = field(default_factory=dict)
     chat: int = 0  # actions in the chat
     page: int = 0  # actions on the page
     opened: int = 0  # times the page was opened
@@ -125,6 +130,11 @@ def _page(what) -> str:
         return f"محل «{_PLACES.get(name, name)}»"
     if kind == "theme":
         return "عوض کردن رنگ"
+    if kind == "intro":
+        step, _, number = name.partition(":")
+        if step == "skip":
+            return f"معرفی، رد کردن تو قاب {fa(number)}"
+        return _INTRO.get(name) or ("معرفی، انتخاب" if step == "way" else f"معرفی، قاب {fa(name)}")
     return _PAGE.get(what, what)
 
 
@@ -137,14 +147,36 @@ def _did(entry) -> str:
     return BUTTONS.get(name, "کُری و میدون")  # the taps without a button of the menu are those of a dare
 
 
+def _funnel(found, days, number, entry):
+    """Count this player in the steps of the intro that the entry shows. `entries` come oldest first."""
+    kind, text, data = entry["kind"], entry.get("text", ""), entry.get("data", "")
+    steps = []
+    if kind == "intro" or kind == "page" and text.startswith("intro:"):
+        days.setdefault(number, int(entry["at"] // 86400))
+        name = text.removeprefix("intro:")
+        step, _, which = name.partition(":")
+        steps = ["skipped"] if step == "skip" else [which] if step == "way" else [name]
+    elif number in days and kind in ("player", "tap", "page"):
+        action = data.partition(":")[0]
+        if action == "open" and entry.get("via") != "page":
+            steps.append("chat")  # answered under the message, without the pictures
+        if action in _STEPS:
+            steps.append("step")
+        if int(entry["at"] // 86400) > days[number]:
+            steps.append("back")
+    for one in steps:
+        found.intro.setdefault(one, set()).add(number)
+
+
 def study(entries, born, since, until) -> Study:
     """What happened from `since` up to `until`. `born` says when each player, by number, was made."""
     found = Study(since, until)
-    open_visits = {}
+    open_visits, offered_on = {}, {}  # offered_on: player -> the game day they first had the intro
     for entry in sorted(entries, key=lambda e: e["at"]):
         kind, number = entry["kind"], _player(entry)
         if number is None or not since <= entry["at"] < until:
             continue
+        _funnel(found, offered_on, number, entry)
         if kind == "block":
             found.blocked.append(number)
         if kind not in ("player", "tap", "page"):
@@ -163,7 +195,7 @@ def study(entries, born, since, until) -> Study:
             found.opened += entry.get("text") == "open"
             if entry.get("text") in ("hide", "back"):
                 continue  # leaving and coming back say nothing about what somebody did
-            if entry.get("text") != "open":
+            if entry.get("text") != "open" and not entry.get("text", "").startswith("intro:"):
                 found.shown[did] += 1
         else:
             visit.actions += 1

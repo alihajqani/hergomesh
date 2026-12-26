@@ -684,3 +684,10 @@ def test_blocking_the_bot_in_private_reaches_the_app():
         room.feed(my_chat_member={"chat": {"id": 20, "type": "private"}, "from": user(20), "date": SENT_AT,
                                   "old_chat_member": member(old), "new_chat_member": member(new)})
     assert seen == [(20, True), (20, False)]
+
+
+def test_a_button_of_a_page_opens_it_inside_telegram():
+    from hergomesh.bot.messages import Button
+    from hergomesh.bot.telegram import markup
+    button = markup(((Button("ببین", page="https://game.example"),),)).inline_keyboard[0][0]
+    assert button.web_app.url == "https://game.example" and button.callback_data is None

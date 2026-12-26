@@ -70,3 +70,34 @@ def test_an_empty_time_has_nothing():
 
 def test_every_button_has_a_name():
     assert set(controller.BUTTONS) - set(behavior.BUTTONS) == set()
+
+
+def page(minutes, text, actor=ONE):
+    return entry(minutes, "page", text, actor=actor, via="page")
+
+
+def test_the_funnel_of_the_intro_counts_each_player_once():
+    found = study([
+        entry(0, "intro", "offered"), entry(0, "intro", "offered", actor=TWO),
+        page(1, "intro:1"), page(2, "intro:2"), page(3, "intro:4"), page(4, "intro:way:run"), page(5, "intro:8"),
+        page(6, "intro:done"), entry(7, "tap", "x", data="scout", via="page"),
+        page(8, "intro:1"), page(9, "intro:8"), page(10, "intro:done"),  # watched again
+        page(1, "intro:1", TWO), page(2, "intro:skip:1", TWO), page(3, "intro:way:write", TWO),
+    ])
+    assert found.intro["offered"] == found.intro["1"] == {1, 12}
+    assert found.intro["8"] == found.intro["done"] == found.intro["run"] == found.intro["step"] == {1}
+    assert found.intro["skipped"] == found.intro["write"] == {12}
+    assert "معرفی، قاب ۸" not in found.shown and found.last["معرفی، انتخاب"] == 1
+
+
+def test_the_offer_alone_is_no_visit_and_a_choice_in_the_chat_is_told_apart():
+    found = study([entry(0, "intro", "offered")])
+    assert found.intro == {"offered": {1}} and not found.visits
+    found = study([entry(0, "intro", "offered"), entry(1, "tap", "x", data="open:run")])
+    assert found.intro["chat"] == {1}
+    assert not study([entry(0, "tap", "x", data="gym")]).intro
+
+
+def test_who_came_back_on_another_day_after_the_intro():
+    found = study([page(0, "intro:1"), entry(24 * 60, "tap", "x", data="gym")], until=START + 3 * 86400)
+    assert found.intro["back"] == {1}

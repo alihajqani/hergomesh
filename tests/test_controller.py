@@ -862,3 +862,24 @@ def test_a_victim_without_a_neighborhood_is_not_offered_the_court():
     notice = next(m for m in town.sent if m.chat_id == 2 and "سراغت اومد" in m.text)
     assert "−" in notice.text  # the robbery worked
     assert not any(b.data.startswith("sue") for row in notice.buttons for b in row)
+
+
+@pytest.mark.parametrize("url", ["", "https://game.example"])
+def test_the_opening_in_the_chat_offers_the_intro_when_there_is_a_page(url, tmp_path):
+    from hergomesh.journal import Journal
+    town = Town()
+    town.app.web_url = url
+    town.app.journal = Journal(tmp_path)
+    sent = []
+
+    async def out(message):
+        sent.append(message)
+        return len(sent)
+    town.app.out = out
+    asyncio.run(town.app.private_message(20, "/start"))
+    [opening_message] = [m for m in sent if m.text == words.OPENING]
+    first = opening_message.buttons[0][0]
+    assert (first.text == words.BUTTON_INTRO and first.page == url) == bool(url)
+    assert len(opening_message.buttons) == len(words.OPENING_BUTTONS) + bool(url)
+    offered = [e for e in town.app.journal.read(0, 2e10) if e["kind"] == "intro"]
+    assert [e["text"] for e in offered] == (["offered"] if url else [])

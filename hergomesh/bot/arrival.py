@@ -18,7 +18,11 @@ class Arrival:
             return False
         if greet:  # only this message can bring the menu keys
             await self._reply(tg_id, texts.arrival(player["nickname"]))
-        await self._reply(tg_id, texts.OPENING, self._opening_rows())
+        rows = self._opening_rows()
+        if self.web_url:  # the same story as pictures, for who likes to watch it
+            rows = ((Button(texts.BUTTON_INTRO, page=self.web_url),), *rows)
+            self._note_person("intro", "offered", tg_id)
+        await self._reply(tg_id, texts.OPENING, rows)
         return True
 
     def _opening_end(self, player_id, story):

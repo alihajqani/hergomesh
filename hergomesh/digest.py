@@ -21,7 +21,7 @@ PLAY = {"player", "tap"}
 PLAYER_TEXT = 500  # what a player wrote is never cut shorter than this
 LABELS = {"player": "🙋 نوشت", "tap": "👆 زد", "bot": "🤖 ربات",
           "edit": "🤖 ربات (پیام قبلی رو عوض کرد)", "popup": "💬 پنجره‌ی کوچیک",
-          "dice": "🎲 تاس", "model": "🧠 مدل", "page": "📱 مینی‌اپ",
+          "dice": "🎲 تاس", "model": "🧠 مدل", "page": "📱 مینی‌اپ", "intro": "🎬 معرفی",
           "block": "⛔️ ربات رو بلاک کرد", "unblock": "✅ بلاک رو برداشت"}
 
 PROMPT = """تو دستیار صاحب یه بازی متنی تلگرامی به اسم «هرج‌ومرج» هستی. صاحب بازی برنامه‌نویس نیست و کد رو خودش ننوشته. هر ساعت اتفاق‌های اون ساعت رو برات می‌فرستیم و تو براش تعریف می‌کنی که چی شد.
@@ -104,7 +104,7 @@ def transcript(entries, width=None, models=True, dates=False) -> str:
     `models`, the model's requests are counted instead of listed."""
     people = {}
     for entry in entries:
-        if entry["kind"] == "log" or (entry["kind"] == "page" and not models) or (entry["kind"] == "model" and (not models or entry.get("task") == TASK)):
+        if entry["kind"] == "log" or (entry["kind"] in ("page", "intro") and not models) or (entry["kind"] == "model" and (not models or entry.get("task") == TASK)):
             continue
         if width == 0 and entry["kind"] not in PLAY | {"dice"}:
             continue

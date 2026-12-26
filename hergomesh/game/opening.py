@@ -29,6 +29,12 @@ def fresh(store, player_id) -> bool:
         " UNION ALL SELECT 1 FROM jobs WHERE player_id=? LIMIT 1", player_id, player_id, player_id)
 
 
+def untouched(store, player_id) -> bool:
+    """Who has no job and no action yet, whatever became of the story."""
+    return not store.one("SELECT 1 FROM actions WHERE player_id=? UNION ALL SELECT 1 FROM jobs WHERE player_id=?"
+                         " LIMIT 1", player_id, player_id)
+
+
 def begin(store, player_id) -> bool:
     """Whether to show the story: to who has never played, until it is answered."""
     store.run("INSERT OR IGNORE INTO openings(player_id) SELECT id FROM players WHERE id=?"

@@ -112,3 +112,13 @@ def test_telegram_gets_the_address_or_else_the_bytes(url):
     [method] = session.of(SendDocument)
     assert method.caption == "گزارش"
     assert method.document == url if url else method.document.filename == "a.pdf"
+
+
+def test_the_funnel_is_in_the_pdf_only_when_somebody_got_the_intro(monkeypatch):
+    from hergomesh import behavior, behavior_pdf
+    titles = []
+    monkeypatch.setattr(behavior_pdf._Page, "title", lambda self, text, rows=3: titles.append(text))
+    for entries in ([], [{"at": 1.0, "kind": "intro", "actor": "بازیکن ۱ «گربه»", "text": "offered"}]):
+        titles.clear()
+        assert behavior_pdf.draw(behavior.study(entries, {}, 0, 100)).startswith(b"%PDF")
+        assert ("معرفی تازه‌واردها" in titles) == bool(entries)

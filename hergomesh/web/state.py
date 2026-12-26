@@ -25,6 +25,7 @@ FACES = 5  # people that a neighborhood shows
 def picture(app, player) -> dict:
     store, now = app.store, app.clock()
     player = store.player(player["id"])
+    waiting = opening.begin(store, player["id"])  # the story of a new player waits for an answer
     job = operations.current(store, player["id"], now)
     return {
         "me": _me(store, player, now),
@@ -50,6 +51,8 @@ def picture(app, player) -> dict:
         "hoods": _hoods(store, player, now),
         "people": _people(store, player, now),
         "bot": app.bot_username,
+        "opening": waiting,
+        "intro": waiting and opening.untouched(store, player["id"]),  # the page shows the story as eight frames
     }
 
 

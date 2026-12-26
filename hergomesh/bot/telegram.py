@@ -64,7 +64,8 @@ def markup(rows):
         return None
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=b.text, callback_data=b.data, url=b.url, switch_inline_query=b.query,
-                              switch_inline_query_current_chat=b.query_here, style=b.style) for b in row]
+                              switch_inline_query_current_chat=b.query_here, style=b.style,
+                              web_app=WebAppInfo(url=b.page) if b.page else None) for b in row]
         for row in rows])
 
 
@@ -331,6 +332,7 @@ async def _open_page(bot, app, stages, config):
         if page:
             share, base = app.share, url.rstrip("/")
             app.share = lambda name, data: base + share(name, data)
+            app.web_url = url
     try:
         if page:
             await _answered(partial(bot.set_chat_menu_button, menu_button=MenuButtonWebApp(

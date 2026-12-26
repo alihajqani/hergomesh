@@ -11,6 +11,7 @@ class Button:
     query: str | None = None  # choose a chat and open the inline list there with this text
     query_here: str | None = None  # the same, in this chat
     style: str | None = None  # its color: "primary", "success" or "danger"
+    page: str | None = None  # the address of the web app, which opens inside Telegram; private chats only
 
 
 @dataclass

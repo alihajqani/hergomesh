@@ -2,6 +2,7 @@
    taps or writes, and plays back what the game answers. Everything that a player or the model
    wrote goes through esc() or textContent. */
 
+import {intro} from './intro.js';
 import {die, esc, fa, face, icon, npc, place} from './pixels.js';
 
 const $ = id => document.getElementById(id);
@@ -62,6 +63,7 @@ const said = new Map();  // message id -> its element in the talk
 const log = Object.assign(document.createElement('div'), {id: 'log'});
 log.setAttribute('aria-live', 'polite');
 const top = Object.assign(document.createElement('div'), {id: 'top'});  // the job, or the offers
+let opening = null;  // the intro of a new player, while it covers the page
 let free = false;  // the player scrolls by hand, so do not pull the talk down
 let hurry = false;  // a tap on the talk: do not tell it word by word
 
@@ -78,6 +80,7 @@ const offline = text => { $('line').textContent = text || ''; $('line').hidden =
 function closed(status) {  // nothing can be played any more on this page
   over = true;
   $('dock').hidden = $('nav').hidden = true;
+  $('intro')?.remove();
   const [title, text] = status === 403 ? ['در شهر به روت بسته‌ست', 'توی چت بات بنویس /start تا دلیلش رو ببینی.']
     : ticket ? ['این صفحه خیلی وقته بازه', 'ببندش و دوباره از توی ربات بازش کن. چیزی از بازیت گم نشده.']
       : ['شهر از توی تلگرام باز می‌شه', 'برو تو چت ربات هرگومش و دکمه‌ی «شهر» رو کنار جای نوشتن بزن.'];
@@ -352,7 +355,7 @@ async function act(wish, quiet) {
   dots();
   try {
     await call('api/do', {...wish, act: number});
-    return true;
+    return number;
   } catch (error) {
     mine.delete(number);
     dots();
@@ -394,6 +397,7 @@ async function listen(after) {
       for (const e of news.events) {
         const old = first && e.n <= seen;
         after = e.n;
+        opening?.heard(e);
         await heard(e, old);
         if (e.done) { mine.delete(e.act); dots() }
       }
@@ -485,7 +489,9 @@ setInterval(() => { if (!document.hidden && S && !over && !mine.size) refresh().
   S.busy.forEach(number => mine.set(number, {key: ''}));
   if (S.me.fresh || S.busy.length) show('play');
   dots();
-  const greet = S.me.fresh && !S.last && !S.busy.length;
+  const greet = S.me.fresh && !S.intro && !S.last && !S.busy.length;
+  if (S.intro) opening = intro({name: S.me.name, saw, play: act, refresh: async () => { await refresh(); return S },
+                              done: () => { opening = null; show('play'); follow() }});
   listen(S.last);
   if (greet) act({say: '/start'});
 })();

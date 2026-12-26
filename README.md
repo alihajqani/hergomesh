@@ -144,6 +144,10 @@ Telegram opens a page only from a public `https://` address with a valid certifi
 
 Telegram signs who opens the page, and the server checks that signature with `BOT_TOKEN` on every request; it is valid for two days. When a player closes the page while the referee is still thinking, the story comes to them in Telegram.
 
+### The intro of a new player
+
+While the first story waits for an answer, the page shows it as eight short frames: tomorrow's headline with the player's face, the ticking bag, the choice, what happened, and the city. «رد کن» jumps to the choice. The choice goes to the game as the same tap or text as in the chat, so it is paid once. With a web app the opening message in the chat also gets a button «▶️ ببین چی شد». The behavior report counts each player once in each step: who got the button, how far they came, who skipped, what they chose, and whether they took a step of an operation or came back on another day. The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-26-intro-design.md).
+
 ## Admin panel
 
 A read-only local dashboard shows active players, activity, operation outcomes, neighborhoods, model request counts and a recent action feed. It reads the same `DB_PATH` from `.env` as the bot and refreshes every 8 seconds. Run it in a second terminal while the bot is running:

@@ -63,3 +63,17 @@ def test_blocking_the_bot_is_recorded_only_for_a_player(tmp_path):
     town.app.bot_blocked(20, True)
     town.app.bot_blocked(20, False)
     assert [e["kind"] for e in lines(town, "block", "unblock")] == ["block", "unblock"]
+
+
+def test_the_page_may_count_the_steps_of_the_intro_and_nothing_else_of_it(tmp_path):
+    async def visit():
+        town = city(tmp_path)
+        steps = ["intro:1", "intro:8", "intro:skip:3", "intro:way:run", "intro:way:write", "intro:done"]
+        async with open_page(town) as client:
+            for what in steps:
+                assert (await client.post("/api/seen", json={"what": what}, headers=pass_for())).status == 200
+            for what in ("intro:9", "intro:skip:4", "intro:offered", "intro:way:own", "intro:"):
+                assert (await client.post("/api/seen", json={"what": what}, headers=pass_for())).status == 400
+        assert [e["text"] for e in lines(town, "page")] == steps
+
+    asyncio.run(visit())

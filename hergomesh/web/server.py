@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 # What the page may say that it showed. A fixed list, so that a page cannot write its own words into the journal.
 SEEN = re.compile(r"open|back|hide|group|link|tab:(city|hoods|play|folk|me)|place:(cafe|hood|gym|bazaar|jail|clinic)"
-                  r"|theme:(kashi|anar|shab|zaferan|banafsh)")
+                  r"|theme:(kashi|anar|shab|zaferan|banafsh)|intro:([1-8]|skip:[1-3]|way:(run|mine|write)|done)")
 SEEN_PER_MINUTE = 60  # of one player
 SHARED_FOR = 900  # seconds that a file for Telegram to fetch stays there
 

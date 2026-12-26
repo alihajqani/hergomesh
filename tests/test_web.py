@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import json
 import re
+import shutil
+import subprocess
 from urllib.parse import urlencode
 
 import aiohttp
@@ -231,6 +233,41 @@ def test_the_page_knows_who_never_started():
     town.store.run("INSERT INTO actions(player_id, kind, success, delta, story, layer, created_at)"
                    " VALUES(?,'theft',1,5,'x',1,?)", town.player(21)["id"], town.now)
     assert town.picture(21)["me"]["fresh"] is False
+
+
+def test_the_page_gets_the_intro_until_the_opening_is_answered():
+    town = Town()
+    assert town.picture()["intro"] is True  # the page may be the first thing a new player sees
+    opening.finish(town.store, town.player(20)["id"], opening.WAYS[0])
+    assert town.picture()["intro"] is False
+    town.store.run("INSERT INTO actions(player_id, kind, success, delta, story, layer, created_at)"
+                   " VALUES(?,'theft',1,5,'x',1,?)", town.player(21)["id"], town.now)
+    assert town.picture(21)["intro"] is False  # who played before has no story to hear
+
+
+def test_a_choice_on_the_intro_is_answered_on_the_page_and_paid_once():
+    """The intro taps without a message of the game under it, and shows what comes back."""
+    town = Town()
+    assert town.picture()["intro"]
+    coins = town.player(20)["coins"]
+
+    async def tap():
+        with town.stages.on(20, act=7):
+            popup = await town.app.callback(20, 20, f"open:{opening.WAYS[0]}", None)
+            if popup.after:
+                await popup.after
+            return popup
+
+    asyncio.run(tap())
+    buttons = [b["data"] for event in town.stages.stage(20).since(0) for row in event["buttons"] for b in row]
+    assert any(data.startswith("scene:") for data in buttons) and not town.telegram.sent
+    assert town.player(20)["coins"] == coins + opening.PAY and town.picture()["intro"] is False
+    assert asyncio.run(tap()).text == words.REFUSED["opening_done"]
+    assert town.player(20)["coins"] == coins + opening.PAY
+
+
+def test_the_server_has_the_files_of_the_intro():
+    assert {"intro.js", "intro.css"} <= {path.name for path in server.STATIC.rglob("*") if path.suffix in server.TYPES}
 
 
 # ---- the colour of the city
@@ -476,3 +513,33 @@ def test_the_page_offers_the_scout_of_the_crew_while_one_can_go():
     assert shown == {"tap": f"crewlook:{job.id}:{len(job.seen)}", "text": words.crew_look_label(10)}
     town.store.run("UPDATE players SET hospital_until=?", town.now + 60)
     assert town.picture()["job"]["crew"] is None
+
+
+def test_somebody_who_went_on_to_another_job_is_not_shown_the_intro_again():
+    """The story stays unanswered for them, but eight frames on every visit would be in the way."""
+    town = Town()
+    player = town.player(20)
+    assert town.picture()["intro"] is True
+    scene_id = town.store.one("SELECT id FROM scenes ORDER BY id LIMIT 1")["id"]
+    operations.start(town.store, player["id"], scene_id, town.now)
+    seen = town.picture()
+    assert (seen["intro"], seen["opening"]) == (False, True)
+
+
+@pytest.mark.parametrize("path", sorted(server.STATIC.glob("*.js")), ids=lambda p: p.name)
+def test_the_scripts_of_the_page_can_be_read_by_a_browser(path, tmp_path):
+    """One name declared twice stops the whole page, and no other test runs the page."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    module = tmp_path / "script.mjs"
+    module.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    done = subprocess.run([node, "--check", str(module)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_the_intro_offers_the_choices_of_the_game_in_the_same_words():
+    """Its fifth frame also cuts the answer of the game at these words, to leave out what was seen."""
+    script = (server.STATIC / "intro.js").read_text(encoding="utf-8")
+    for way, label in words.OPENING_BUTTONS:
+        assert f"{way}: '{label}'" in script

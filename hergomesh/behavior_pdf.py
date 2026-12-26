@@ -13,6 +13,11 @@ DAY = 86400
 TOP = 12  # rows of a chart
 MONTHS = ("ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر")
 _NO_GLYPH = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]+ *")
+FUNNEL = (("معرفی تازه‌واردها", (("offered", "دکمه رو تو چت گرفتن"), *((str(n), f"رسیدن به قاب {fa(n)}") for n in range(1, 9)),
+                                  ("done", "دکمه‌ی آخر"))),
+          ("معرفی: چی زدن و بعدش", (("skipped", "رد کردن"), ("run", "با کیف در می‌رم"), ("mine", "می‌گم مال خودمه"),
+                                    ("write", "خودشون نوشتن"), ("chat", "تو چت جواب دادن"),
+                                    ("step", "یه قدم تو عملیات برداشتن"), ("back", "یه روز دیگه هم اومدن"))))
 INK, MUTE, ACCENT, PALE = (33, 37, 41), (108, 117, 125), (25, 115, 122), (232, 242, 243)
 
 
@@ -95,14 +100,14 @@ class _Page:
                     pdf.cell(width, 6, clean(text), align="C")
             pdf.set_xy(pdf.l_margin, top + height + gap)
 
-    def bars(self, counts):
-        """A name on the right, then its bar and number, the biggest first."""
-        pdf, rows = self.pdf, counts.most_common(TOP)
+    def bars(self, counts, ordered=False):
+        """A name on the right, then its bar and number, the biggest first unless they are steps in an order."""
+        pdf, rows = self.pdf, list(counts.items()) if ordered else counts.most_common(TOP)
         if not rows:
             return self.line("چیزی نبوده.", color=MUTE)
         name_width, number_width = 62, 14
         room = pdf.epw - name_width - number_width
-        most = rows[0][1]
+        most = max(count for _, count in rows) or 1
         for name, count in rows:
             self.room(7)
             top, right = pdf.get_y(), pdf.w - pdf.r_margin - name_width
@@ -185,6 +190,14 @@ def draw(study) -> bytes:
                           ("آخرین کار قبل از رفتن", study.last)):
         page.title(title, min(len(counts), 4) + 1)
         page.bars(counts)
+
+    if study.intro:
+        for title, steps in FUNNEL:
+            page.title(title, len(steps) + 1)
+            page.bars({name: len(study.intro.get(step, ())) for step, name in steps}, ordered=True)
+        watched = study.intro.get("done", set()) - study.intro.get("skipped", set())
+        page.line(f"بدون رد کردن تا آخر دیدن: {fa(len(watched))} نفر. «قاب ۱» یعنی صفحه واقعاً باز شد.",
+                  8.5, color=MUTE)
 
     page.title("بازیکن‌ها")
     players = sorted(study.players.values(), key=lambda p: (-p.actions, p.number))

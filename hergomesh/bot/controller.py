@@ -94,6 +94,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew,
         self._alarmed_at = self._told_at = float("-inf")
         self._behavior_at, self._behavior_failed = float("-inf"), None
         self.share = None  # the web app serves a file and gives its address; None: the bot uploads
+        self.web_url = ""  # the address of the web app, once it is open
         self.bot_username = bot_username
         self.owner_id = owner_id
         self.news_channel_id = news_channel_id
