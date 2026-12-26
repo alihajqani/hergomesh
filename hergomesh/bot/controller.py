@@ -11,7 +11,7 @@ import time
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
-from hergomesh.bot import arrival, detective, duty, fight, goodbye, screens, texts, today
+from hergomesh.bot import arrival, detective, duty, fight, goodbye, screens, square, texts, today
 from hergomesh.bot.arrival import Arrival
 from hergomesh.bot.dare import Dares
 from hergomesh.bot.detective import Detective
@@ -45,11 +45,11 @@ BUTTONS = {"join": (int, str), "choice": (int, str), "vote": (int, int), "city":
            "jobs": (), "job": (int, int), "write": (str,), "who": (int,), "rob": (int,),
            "bounty": (int, int), "bail": (int,), "missions": (), "claim": (str,),
            "help": (str,), **screens.BUTTONS, **arrival.BUTTONS, **duty.BUTTONS, **fight.BUTTONS,
-           **today.BUTTONS, **detective.BUTTONS, **goodbye.BUTTONS}
+           **today.BUTTONS, **detective.BUTTONS, **square.BUTTONS, **goodbye.BUTTONS}
 GROUP_ONLY = {"heist", "top", "here"}
 PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "missions", "claim", "help",
                *screens.BUTTONS, *arrival.BUTTONS, *duty.BUTTONS, *fight.BUTTONS, *today.BUTTONS,
-               *detective.PRIVATE, *goodbye.BUTTONS}
+               *detective.PRIVATE, *square.BUTTONS, *goodbye.BUTTONS}
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
@@ -430,6 +430,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
             return
         if command == "/dare" or (command == "/start" and arg == "dare"):
             await self._show_dare_help(tg_id)
+            return
+        if command == "/start" and arg == "square" and self.square_id is not None:
+            await self._start_calls(tg_id, player)
             return
         if command == "/start" and arg == "daily":  # from the card of a friend
             if opening.fresh(self.store, player["id"]):

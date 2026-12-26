@@ -9,13 +9,14 @@ import re
 
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Doors, Popup, Post, Send
-from hergomesh.game import dares, square
+from hergomesh.game import dares, opening, square
 from hergomesh.game.errors import Refused
 
 DAY = square.DAY
 
 log = logging.getLogger(__name__)
 
+BUTTONS = {"calls": ()}
 _BUTTON = re.compile(r"s:(\d{1,15}):(p[0-5]|x|g[012]|v[01]|f|r|n[1-3])")
 SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
 KNOCK = (10, 300)  # seconds before a door that did not move is tried again: at first, and at most
@@ -34,6 +35,9 @@ class Square:
         if self.square_id is None or self._offline():
             return
         await self._move_door(now)
+        for tg_id in square.to_call(self.store, now):
+            with self.at(tg_id):
+                await self._send(tg_id, texts.SQUARE_SOON, self._call_rows(True))
         await self._sum_up_night(now)
 
     async def _move_door(self, now):
@@ -78,6 +82,25 @@ class Square:
         if not self._repeated("square", "/start"):
             await self._send(self.square_id, texts.SQUARE_RULES,
                              ((Button(texts.BUTTON_SQUARE_CALL, url=texts.square_call_link(self.bot_username)),),))
+
+    # ---- «خبرم کن»
+
+    @staticmethod
+    def _call_rows(on):
+        return ((Button(texts.BUTTON_SQUARE_CALLS[on], "calls"),),)
+
+    async def _start_calls(self, tg_id, player):
+        """Somebody came from the message that is pinned in the square."""
+        if opening.fresh(self.store, player["id"]):
+            await self._reply(tg_id, texts.arrival(player["nickname"]))
+        square.call(self.store, player["id"], self.clock())
+        await self._send(tg_id, texts.SQUARE_CALLS[True], self._call_rows(True))
+
+    async def _on_calls(self, tap):
+        if self.square_id is None:
+            return Popup(texts.BAD_BUTTON)
+        on = square.toggle_call(self.store, tap.player["id"], self.clock())
+        return Popup(after=self._finish(tap.chat_id, tap.message_id, texts.SQUARE_CALLS[on], self._call_rows(on)))
 
     # ---- a new card
 

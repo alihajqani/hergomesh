@@ -9,7 +9,7 @@ import pytest
 from hergomesh import news
 from hergomesh.bot import texts as words
 from hergomesh.bot.messages import Doors, Post, Send
-from hergomesh.game import dares
+from hergomesh.game import dares, leave
 from hergomesh.game.rules import fa
 from hergomesh.journal import Journal
 from test_dare_cards import BABAK, MINA, NAMES, NIMA, SARA, Street
@@ -565,3 +565,90 @@ def test_without_the_setting_nothing_happens():
     place.app.square_id = None
     place.pass_time(place.at((23, 0)))
     assert place.sent == []
+
+
+# ---- «خبرم کن»
+
+def calls(messages):
+    return [m.chat_id for m in messages if isinstance(m, Send) and m.text == words.SQUARE_SOON]
+
+
+def called(*people, hour=20, minute=0):
+    place = clocked(hour, minute)
+    for who in people:
+        place.dm(who, "/start square")
+    return place
+
+
+def test_who_asks_is_called_once_a_night_at_2110():
+    place = called(NIMA, SARA, hour=21, minute=9)
+    assert calls(place.tick(after=30)) == []
+    assert calls(place.tick(after=30)) == [NIMA, SARA]
+    place.pass_time(place.at((23, 0)))
+    assert calls(place.sent) == [NIMA, SARA]
+    place.pass_time(place.now + DAY, step=60)
+    assert calls(place.sent) == [NIMA, SARA] * 2
+
+
+def test_who_asks_during_the_night_is_not_called_the_same_night():
+    place = called(NIMA, hour=21, minute=20)
+    place.pass_time(place.at((23, 0)))
+    assert calls(place.sent) == []
+
+
+def test_a_bot_that_starts_after_the_end_calls_nobody():
+    place = called(NIMA)
+    place.now = place.at((21, 46))
+    assert calls(place.tick()) == []
+
+
+def test_the_button_stops_the_calls_and_starts_them_again():
+    place = called(NIMA)
+    [answer] = [m for m in place.sent if m.text.startswith(words.SQUARE_CALLS[True][:10])]
+    assert place.buttons(answer) == ["calls"]
+    place.tap(NIMA, "calls", chat=NIMA, message_id=5)
+    assert place.sent[-1].text == words.SQUARE_CALLS[False]
+    place.now = place.at((21, 10))
+    assert calls(place.tick()) == []
+    place.tap(NIMA, "calls", chat=NIMA, message_id=5)
+    assert calls(place.tick()) == [NIMA]
+
+
+def test_asking_twice_keeps_the_calls_on():
+    place = called(NIMA, NIMA)
+    place.now = place.at((21, 10))
+    assert calls(place.tick()) == [NIMA]
+
+
+def test_the_call_can_be_stopped_right_there():
+    place = called(NIMA)
+    place.now = place.at((21, 10))
+    [call] = [m for m in place.tick() if isinstance(m, Send) and m.text == words.SQUARE_SOON]
+    assert place.buttons(call) == ["calls"]
+
+
+def test_banned_players_and_who_left_are_not_called():
+    place = called(NIMA, SARA, BABAK)
+    place.store.run("UPDATE players SET banned=1 WHERE tg_id=?", NIMA)
+    leave.go(place.store, place.player(SARA)["id"], place.now, "ghost", "somebody")
+    assert place.store.one("SELECT COUNT(*) FROM square_calls")[0] == 2
+    place.now = place.at((21, 10))
+    assert calls(place.tick()) == [BABAK]
+
+
+def test_a_new_person_meets_the_city_first():
+    place = called(NIMA)
+    greeting = words.arrival(place.player(NIMA)["nickname"])
+    assert [m.text for m in place.sent] == [greeting, words.SQUARE_CALLS[True]]
+    place.sent.clear()
+    place.dm(NIMA, "/start square")
+    assert place.sent[-1].text == words.SQUARE_CALLS[True]
+
+
+def test_without_a_square_nobody_is_promised_a_call():
+    place = clocked(20)
+    place.app.square_id = None
+    place.dm(NIMA, "/start square")
+    assert words.SQUARE_CALLS[True] not in [m.text for m in place.sent] and place.sent
+    place.tap(NIMA, "calls", chat=NIMA)
+    assert place.store.one("SELECT COUNT(*) FROM square_calls")[0] == 0

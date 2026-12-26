@@ -16,7 +16,7 @@ from hergomesh.game.rules import named
 
 WAIT = 7 * 86400
 OWN = ("skills", "tools", "daily_missions", "daily", "weaknesses", "guards", "officers", "offices", "looks", "chats",
-       "openings", "cells", "escapes", "waiting", "open_plans", "no_paper", "studied")
+       "openings", "cells", "escapes", "waiting", "open_plans", "no_paper", "studied", "square_calls")
 # Numbers without a name after this: crews and votes of others, and what `stats` counts.
 KEPT = ("seen", "jobs", "actions", "bounties", "event_members", "votes", "reports", "scene_reports", "scenes", "fights",
         "raids")

@@ -73,3 +73,31 @@ def night(store, day) -> Night:
         f" UNION SELECT person_id FROM dare_votes WHERE dare_id IN (SELECT id {of_the_night}))",
         *when, *when, house_id, *when)[0]
     return Night(people, rounds, alone, bluffs)
+
+
+# ---- who wants to hear that it opens
+
+def call(store, player_id, now):
+    """Call this player every night. Whoever asks when it is open already is called from tomorrow on."""
+    told = int(now // DAY) if now % DAY >= OPENS else 0
+    store.run("INSERT OR IGNORE INTO square_calls(player_id, told) VALUES(?,?)", player_id, told)
+
+
+def toggle_call(store, player_id, now) -> bool:
+    if store.run("DELETE FROM square_calls WHERE player_id=?", player_id).rowcount:
+        return False
+    call(store, player_id, now)
+    return True
+
+
+def to_call(store, now) -> list:
+    """The Telegram ids of who should hear it now. It is noted before the message, so nobody hears it twice."""
+    if not CALLS <= now % DAY < CLOSES:
+        return []
+    today = int(now // DAY)
+    with store.tx():
+        rows = store.all("SELECT p.id, p.tg_id FROM square_calls c JOIN players p ON p.id=c.player_id"
+                         " WHERE c.told<? AND p.dm=1 AND p.banned=0 ORDER BY p.id", today)
+        for row in rows:
+            store.run("UPDATE square_calls SET told=? WHERE player_id=?", today, row["id"])
+    return [row["tg_id"] for row in rows]
