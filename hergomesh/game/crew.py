@@ -1,0 +1,61 @@
+"""The crew («نوچه»): what people win and lose in a dare, and what it is good for in the city.
+
+One of them does one job and is gone. Who has a big crew can still give out only a few jobs a day, so nobody
+gets far with a second account. The count itself is in `game/dares.py`, for people who are not players yet too.
+"""
+
+from hergomesh.game import dares, operations
+from hergomesh.game.errors import Refused
+
+DAY = 86400
+A_DAY = 3  # jobs of one player
+
+
+def count(store, player_id, now) -> int:
+    row = store.one("SELECT id FROM dare_people WHERE tg_id=?", store.player(player_id)["tg_id"])
+    return dares.crew(store, row["id"], now) if row else dares.START
+
+
+def jobs_left(store, player_id, now) -> int:
+    done = store.one("SELECT COUNT(*) FROM crew_jobs WHERE player_id=? AND at>=?", player_id, now // DAY * DAY)[0]
+    return max(0, A_DAY - done)
+
+
+def _send(store, player_id, kind, now):
+    """One of them goes. Inside the transaction of what they do."""
+    if not count(store, player_id, now):
+        raise Refused("crew_none")
+    if not jobs_left(store, player_id, now):
+        raise Refused("crew_tired")
+    dares.add_crew(store, dares.person(store, store.player(player_id)["tg_id"]), -1, now)
+    store.run("INSERT INTO crew_jobs(player_id, kind, at) VALUES(?,?,?)", player_id, kind, now)
+
+
+def free(store, player_id, now):
+    """One of them goes to jail, and the player comes out."""
+    player = store.player(player_id)
+    if player["banned"]:
+        raise Refused("banned")
+    if player["jail_until"] <= now:
+        raise Refused("free")
+    with store.tx():
+        _send(store, player_id, "free", now)
+        store.run("UPDATE players SET jail_until=0 WHERE id=?", player_id)
+
+
+def look(store, player_id, now) -> operations.Lead:
+    """What a scout would find, for sure and without energy."""
+    operations.scout_odds(store, player_id, now)  # refuses whatever stops a scout
+    with store.tx():
+        _send(store, player_id, "look", now)
+        return operations.overhear(store, player_id, now)
+
+
+def may_look(store, player_id, now) -> bool:
+    if not count(store, player_id, now) or not jobs_left(store, player_id, now):
+        return False
+    try:
+        operations.scout_odds(store, player_id, now)
+    except Refused:
+        return False
+    return True

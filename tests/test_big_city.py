@@ -10,7 +10,7 @@ from test_controller import DAY, Town
 
 # These grow with every move of every player.
 GROWING = {"actions", "jobs", "events", "event_members", "votes", "fights", "dares", "dare_votes", "seen",
-           "daily", "daily_missions", "bounties", "posts", "shares", "reports"}
+           "daily", "daily_missions", "bounties", "posts", "shares", "reports", "crew_jobs"}
 MORNING = 20_810 * DAY + 30_000.0
 
 
