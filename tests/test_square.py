@@ -315,3 +315,28 @@ def test_a_card_without_a_message_number_is_not_edited(plaza):
     dares.posted(plaza.store, dare, 7, True)
     assert dares.waiting(plaza.store, plaza.now) == [dare]
     assert (plaza.card(dare).message_id, plaza.card(dare).pictured, plaza.card(dare).square) == (7, True, True)
+
+
+# ---- the numbers
+
+def test_the_week_counts_people_of_each_evening(plaza):
+    plaza.duel(NIMA, SARA)  # tonight: not over yet
+    assert square.week(plaza.store, plaza.now)["nights"] == [0] * 7
+    plaza.now += DAY
+    dare = plaza.open(NIMA)
+    dares.vote(plaza.store, dare, plaza.id(MINA), True)
+    plaza.guard(dare, BABAK)
+    plaza.later(30)
+    plaza.alone(DARA)
+    plaza.now = NOW + DAY + 7200  # the second evening is over
+    week = square.week(plaza.store, plaza.now)
+    assert week == {"nights": [0, 0, 0, 0, 0, 2, 4], "regulars": 1, "together": 2, "alone": 1}
+    plaza.now += 6 * DAY
+    assert square.week(plaza.store, plaza.now)["nights"] == [4, 0, 0, 0, 0, 0, 0]
+    assert square.week(plaza.store, plaza.now)["regulars"] == 0
+
+
+def test_cards_in_other_chats_are_not_in_the_week(plaza):
+    hand = dares.offer(plaza.store, NIMA, "Nima", "private", None, plaza.now)
+    plaza.guard(dares.played(plaza.store, "m1", hand.token, 0, plaza.now), SARA)
+    assert square.week(plaza.store, plaza.now + 7200) == {"nights": [0] * 7, "regulars": 0, "together": 0, "alone": 0}

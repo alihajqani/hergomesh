@@ -491,7 +491,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
             dropped = number.isdecimal() and len(number) <= 12 and world.hide_scene(self.store, int(number))
             reply = texts.OWNER_DONE if dropped else texts.OWNER_UNKNOWN
         elif command == "/stats" and tg_id == self.owner_id:
-            reply = texts.stats(stats.report(self.store, self.clock()))
+            reply = texts.stats(stats.report(self.store, self.clock(), with_square=self.square_id is not None))
         elif command == "/report" and tg_id == self.owner_id and self.journal:
             now = self.clock()
             await self._report(now - digest.HOUR, now, asked=True)

@@ -606,6 +606,18 @@ def report_notice(action_id, story, author):
     return "\n".join(lines)
 
 
+SQUARE_GATE = 10  # people an evening; four such evenings in a week open the square for everybody
+
+
+def _square_stats(week):
+    if week is None:
+        return ()
+    good = sum(people >= SQUARE_GATE for people in week["nights"])
+    return (f"🌙 میدون، نفرهای ۷ شب آخر: {'، '.join(map(fa, week['nights']))}",
+            f"دست‌کم {fa(SQUARE_GATE)} نفر: {fa(good)} شب از ۷، دو شب یا بیشتر اومدن: {fa(week['regulars'])} نفر، "
+            f"دست‌ها: {fa(week['together'])} با هم، {fa(week['alone'])} با نگهبان شب")
+
+
 def stats(numbers):
     def share(value):
         return f"{fa(value[0])}٪ از {fa(value[1])}" if value else "هنوز داده نداریم"
@@ -623,6 +635,7 @@ def stats(numbers):
         f"🥊 کُری: {fa(numbers['dares']['cards'])} کارت، {fa(numbers['dares']['finished'])} تموم‌شده، "
         f"{fa(numbers['dares']['people'])} نفر",
         f"تلافی تا ۲۴ ساعت بعد از هر کُری: {share(numbers['dares']['rate'])}",
+        *_square_stats(numbers.get("square")),
         f"حمله‌هایی که جواب زنده گرفتن: {share(numbers['answered'])}",
         f"میانه‌ی اعضای هر سرقت: {fa(numbers['crew'])}",
         f"نقشه‌ها به تفکیک لایه‌ی داور: {layers or 'هنوز نقشه‌ای نیست'}",
@@ -1754,6 +1767,7 @@ def dare_note(card):
 
 DOORS = {True: "میدون باز شد", False: "میدون بسته شد"}
 BUTTON_SQUARE_NEW = "🥊 یه کُری تازه"
+BUTTON_SQUARE_COME = "🥊 بیا میدون"
 BUTTON_SQUARE_CALL = "🔔 خبرم کن"
 BUTTON_SQUARE_CALLS = {True: "🔕 دیگه خبرم نکن", False: "🔔 دوباره خبرم کن"}
 SQUARE_CALLS = {True: "🔔 حله! هر شب ۲۱:۱۰، قبل از باز شدن میدون، خبرت می‌کنم. تا اون موقع، شهر مال توئه: «🎲 بریم خلاف» رو بزن.",

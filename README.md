@@ -9,11 +9,13 @@ A game of chaos inside Telegram, played in Persian. There is one shared city on 
 
 The model only reads what a text means and tells the story. The code checks what the player has and moves the coins. Every roll is two real Telegram dice 🎲 🎲: the game shows the total to beat, Telegram rolls, and then the game decides.
 
-Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md), [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md) and [before strangers play](docs/superpowers/specs/2026-12-25-before-strangers-design.md): copies, automatic start, deleting an account and the load test.
+Designs: [the first version](docs/superpowers/specs/2026-12-17-hergomesh-design.md), [the living city](docs/superpowers/specs/2026-12-20-living-city-design.md) [before strangers play](docs/superpowers/specs/2026-12-25-before-strangers-design.md): copies, automatic start, deleting an account and the load test, and [the square](docs/superpowers/specs/2026-12-26-square-design.md).
 
 ## Status
 
 Operations, places that get harder after each win, offices, fights between players, the plan of the day, the new newspaper, "who did it?" and the officer who remembers are built. A few people have played operations; the rest is tested without Telegram and has not been played by people yet. On one trial with the real model, written plans of the day were read fairly in 5 of 5 puzzles.
+
+The square is built and tested without Telegram; no evening has been played there yet.
 
 The dare is built and tested without Telegram. It has not been sent in a real chat yet, and it needs two settings in BotFather (see Setup).
 
@@ -184,7 +186,7 @@ Copies that you make by hand keep the data of people who left. Delete them when 
 
 ## In a group
 
-Add the bot to the group. If you make it an admin (with no rights), it can check more reliably who may use `/settings`. An admin bot receives every message in the group, but the code reads only messages that start with `/` and does not store the group's chat.
+Add the bot to the group. If you make it an admin (with no rights), it can check more reliably who may use `/settings`. An admin bot receives every message in the group, but the code reads only messages that start with `/` (and «کُری» in the square) and does not store the group's chat.
 
 Everything can be played with buttons:
 
@@ -216,6 +218,28 @@ The card shows the Telegram name of the two who play, because their friends have
 
 `/stats` shows how many of 100 finished cards got a revenge within a day. The target is 40; under 25 means that the card itself has to change.
 
+## The square
+
+One group for the whole city («میدون»), open from 21:15 to 21:45 in Tehran. For the rest of the day nobody can write there; the newspaper comes at 21:00.
+
+- Somebody writes «کُری» or «کُری ۲». The number is the stake, 1 to 3 honor. The bot answers with a card on which this person secretly picks what to say and whether it is true.
+- The card then has an empty seat. The first who places the guard is the rival; the others have 30 seconds to vote. Getting through wins the stake, a right guard twice the stake.
+- After 90 seconds without a rival the night guard sits down. He is a bot, says so, moves no honor and learns the habits of each player from their last ten rounds there.
+- One open card for each person and four in the square. Nobody can take more than 6 honor a day from the same person there.
+- «خبرم کن» in the pinned message brings one private message a night, at 21:10.
+
+The square is no neighborhood: no heists, no court. The bot reads only «کُری» and `/start` there and stores nothing else.
+
+To set it up:
+
+1. Deploy the new `deploy/telegram-gateway.js` first, if the server uses it. An old one refuses the pictures and the closing of the chat.
+2. Make a **supergroup** and add the bot as an admin who may ban users. That right also lets it open and close the chat.
+3. Put the number of the group in `SQUARE_CHAT_ID` in `.env` and start the bot again. Without it there is no square.
+4. Write `/start` in the group and pin the answer.
+5. `SQUARE_LINK` adds «بیا میدون» under finished dares in every other chat. Leave it empty until `/stats` shows four evenings of seven with ten people.
+
+The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-26-square-design.md).
+
 ## Commands
 
 The commands still work. Only `/settings` and the owner's commands have no button.
@@ -240,7 +264,7 @@ The commands still work. Only `/settings` and the owner's commands have no butto
 | Group | `/heist` | start a group heist |
 | Group | `/here` | make this group your neighborhood |
 | Group (admin) | `/settings on`, `off` or minutes | turn events on or off, or set the time between them |
-| Owner | `/stats` | players, return rates, neighborhoods and the revenge rate of the dares |
+| Owner | `/stats` | players, return rates, neighborhoods, the revenge rate of the dares and the evenings of the square |
 | Owner | `/report` | the last hour, told by the model |
 | Owner | `/scenes` | the newest scenes that players made |
 | Owner | `/drop number` | remove a scene from the city; started operations go on |

@@ -5,6 +5,7 @@ does. The duel itself is a dare, in `game/dares.py`.
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from hergomesh.game.rules import HALF_SPACE, normalize
@@ -56,23 +57,47 @@ class Night:
     bluffs: int  # bluffs that got through
 
 
-def night(store, day) -> Night:
-    """The rounds that were opened on this day of the game."""
-    # `done_at` has an index: the table grows with every card in every chat.
-    of_the_night = ("FROM dares WHERE done_at>=? AND created_at>=? AND created_at<? AND chat=?"
-                    " AND state IN ('passed', 'caught')")
+def _people(store, day) -> set:
+    """Who played or voted, without the night guard."""
+    when = _when(day)
+    return {row[0] for row in store.all(
+        f"SELECT attacker_id {_ROUNDS} UNION SELECT defender_id {_ROUNDS}"
+        f" UNION SELECT person_id FROM dare_votes WHERE dare_id IN (SELECT id {_ROUNDS})", *when, *when, *when)
+    } - {_house(store)}
+
+
+# The rounds that were opened on one evening. `done_at` has an index: the table grows with every card in every chat.
+_ROUNDS = ("FROM dares WHERE done_at>=? AND created_at>=? AND created_at<? AND chat=?"
+           " AND state IN ('passed', 'caught')")
+
+
+def _when(day) -> tuple:
     start = day * DAY + OPENS
-    when = (start, start, day * DAY + CLOSES, CHAT)
-    house = store.one("SELECT id FROM dare_people WHERE tg_id=?", HOUSE)
-    house_id = house["id"] if house else -1
+    return start, start, day * DAY + CLOSES, CHAT
+
+
+def _house(store):
+    row = store.one("SELECT id FROM dare_people WHERE tg_id=?", HOUSE)
+    return row and row["id"]
+
+
+def night(store, day) -> Night:
     rounds, alone, bluffs = store.one(
-        "SELECT COUNT(*), COUNT(CASE WHEN defender_id=? THEN 1 END),"
-        f" COUNT(CASE WHEN state='passed' AND claim!=real THEN 1 END) {of_the_night}", house_id, *when)
-    people = store.one(
-        f"SELECT COUNT(*) FROM (SELECT attacker_id {of_the_night} UNION SELECT defender_id {of_the_night} AND defender_id!=?"
-        f" UNION SELECT person_id FROM dare_votes WHERE dare_id IN (SELECT id {of_the_night}))",
-        *when, *when, house_id, *when)[0]
-    return Night(people, rounds, alone, bluffs)
+        "SELECT COUNT(*), COUNT(CASE WHEN defender_id IS ? THEN 1 END),"
+        f" COUNT(CASE WHEN state='passed' AND claim!=real THEN 1 END) {_ROUNDS}", _house(store), *_when(day))
+    return Night(len(_people(store, day)), rounds, alone, bluffs)
+
+
+def week(store, now) -> dict:
+    """The last seven evenings that are over, the oldest first: how many people came to each, how many came
+    more than once, and how many rounds there were among people and against the night guard."""
+    last = int(now // DAY) - (now % DAY < CLOSES)
+    days = range(last - 6, last + 1)
+    came = [_people(store, day) for day in days]
+    nights = [night(store, day) for day in days]
+    evenings = Counter(person for people in came for person in people)
+    return {"nights": [len(people) for people in came], "regulars": sum(count > 1 for count in evenings.values()),
+            "together": sum(n.rounds - n.alone for n in nights), "alone": sum(n.alone for n in nights)}
 
 
 # ---- who wants to hear that it opens

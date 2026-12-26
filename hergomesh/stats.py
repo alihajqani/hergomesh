@@ -2,7 +2,7 @@
 
 import statistics
 
-from hergomesh.game import daily, dares
+from hergomesh.game import daily, dares, square
 
 DAY = 86400
 # Opening a job is free, so a look at one is not an operation. A job counts from its first step.
@@ -58,7 +58,7 @@ def _daily(store, today):
     return (round(100 * solved / tried), tried) if tried else None
 
 
-def report(store, now) -> dict:
+def report(store, now, with_square=False) -> dict:
     today = int(now // DAY)
 
     def count(sql, *args):
@@ -80,6 +80,7 @@ def report(store, now) -> dict:
                                " WHERE chat_id IS NOT NULL AND active_at>?", now - 7 * DAY),
         "answered": _answered(store),
         "dares": dares.numbers(store) | {"rate": dares.rate(store, now)},
+        "square": square.week(store, now) if with_square else None,
         "daily": _daily(store, today),
         "invited": int(store.meta_get("invited") or 0),
         "removed": int(store.meta_get("removed") or 0),

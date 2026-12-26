@@ -652,3 +652,37 @@ def test_without_a_square_nobody_is_promised_a_call():
     assert words.SQUARE_CALLS[True] not in [m.text for m in place.sent] and place.sent
     place.tap(NIMA, "calls", chat=NIMA)
     assert place.store.one("SELECT COUNT(*) FROM square_calls")[0] == 0
+
+
+# ---- the owner's numbers, and the way in
+
+def test_stats_have_the_square_only_with_the_setting():
+    place = Plaza(owner_id=NIMA)
+    place.open(SARA)
+    place.push(BABAK, place.right())
+    place.tick(after=30)
+    place.now += 7200
+    place.dm(NIMA, "/stats")
+    line = next(line for line in place.sent[-1].text.splitlines() if "میدون" in line)
+    assert "۲" in line and "۰ شب از ۷" in place.sent[-1].text
+    place.app.square_id = None
+    place.dm(NIMA, "/stats")
+    assert "میدون" not in place.sent[-1].text
+
+
+def test_a_finished_dare_elsewhere_shows_the_way_in():
+    place = Plaza(square_link="https://t.me/+abc")
+    card = place.send(NIMA, chat_type="private")
+    place.press(SARA, card, "g2")
+    last = place.shown(card).buttons[-1]
+    assert [(b.text, b.url) for b in last] == [(words.BUTTON_SQUARE_COME, "https://t.me/+abc")]
+
+
+def test_an_open_dare_does_not_show_it_and_without_the_link_nobody_does():
+    place = Plaza(square_link="https://t.me/+abc")
+    [first, *_] = place.offer(NIMA).rows
+    assert not any(b.url for row in first.buttons for b in row)
+    place = Plaza()
+    card = place.send(NIMA, chat_type="private")
+    place.press(SARA, card, "g2")
+    assert not any(b.url for row in place.shown(card).buttons for b in row)

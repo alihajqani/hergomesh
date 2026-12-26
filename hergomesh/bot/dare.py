@@ -58,17 +58,17 @@ class Dares:
                             self._dare_buttons(card, f"d:{hand.token}:{row.slot}")))
         return Offer(tuple(rows))
 
-    @staticmethod
-    def _dare_buttons(card, key=KNOWN):
+    def _dare_buttons(self, card, key=KNOWN):
         flag = (Button(texts.BUTTON_FLAG, f"{key}:f"),)
         if card.state in ("open", "guarded"):
             guards = tuple(Button(texts.dare_guard_label(way), f"{key}:g{i}") for i, way in enumerate(dares.WAYS))
             votes = (Button(texts.dare_vote_label(True, card.votes[0]), f"{key}:v1"),
                      Button(texts.dare_vote_label(False, card.votes[1]), f"{key}:v0"))
             return (*((guards,) if card.state == "open" else ()), *((votes,) if card.crowd else ()), flag)
+        come = ((Button(texts.BUTTON_SQUARE_COME, url=self.square_link),),) if self.square_link else ()
         if card.state in ("passed", "caught") and card.flagged is None:
-            return (Button(texts.BUTTON_REVENGE, query_here=f"{texts.DARE_AGAIN} {card.id}"),), flag
-        return ((Button(texts.BUTTON_DARE_TOO, query_here=""),),)
+            return (Button(texts.BUTTON_REVENGE, query_here=f"{texts.DARE_AGAIN} {card.id}"),), flag, *come
+        return (Button(texts.BUTTON_DARE_TOO, query_here=""),), *come
 
     def dare_sent(self, tg_id, inline_id, row_id):
         """Telegram tells which row was tapped, when inline feedback is on."""
