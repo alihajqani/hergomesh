@@ -5,6 +5,7 @@ does. The duel itself is a dare, in `game/dares.py`.
 """
 
 import re
+from dataclasses import dataclass
 
 from hergomesh.game.rules import HALF_SPACE, normalize
 
@@ -13,6 +14,7 @@ CALLS = 63_600  # seconds after midnight UTC: 21:10 in Tehran, when those who as
 OPENS = 63_900  # 21:15
 CLOSES = 65_700  # 21:45
 STAKES = (1, 2, 3)
+CHAT = "square"  # what `dares.chat` says of its cards
 HOUSE = 0  # the Telegram id of the night guard, which no person has
 REMEMBERS = 10  # rounds of a player that the night guard keeps in mind
 
@@ -42,3 +44,32 @@ def guess(history, claim, ways, rng) -> str:
     if rng.random() < belief(history):
         return claim
     return rng.choice([way for way in ways if way != claim])
+
+
+# ---- what an evening was like
+
+@dataclass
+class Night:
+    people: int  # who played or voted, without the night guard
+    rounds: int
+    alone: int  # rounds against the night guard
+    bluffs: int  # bluffs that got through
+
+
+def night(store, day) -> Night:
+    """The rounds that were opened on this day of the game."""
+    # `done_at` has an index: the table grows with every card in every chat.
+    of_the_night = ("FROM dares WHERE done_at>=? AND created_at>=? AND created_at<? AND chat=?"
+                    " AND state IN ('passed', 'caught')")
+    start = day * DAY + OPENS
+    when = (start, start, day * DAY + CLOSES, CHAT)
+    house = store.one("SELECT id FROM dare_people WHERE tg_id=?", HOUSE)
+    house_id = house["id"] if house else -1
+    rounds, alone, bluffs = store.one(
+        "SELECT COUNT(*), COUNT(CASE WHEN defender_id=? THEN 1 END),"
+        f" COUNT(CASE WHEN state='passed' AND claim!=real THEN 1 END) {of_the_night}", house_id, *when)
+    people = store.one(
+        f"SELECT COUNT(*) FROM (SELECT attacker_id {of_the_night} UNION SELECT defender_id {of_the_night} AND defender_id!=?"
+        f" UNION SELECT person_id FROM dare_votes WHERE dare_id IN (SELECT id {of_the_night}))",
+        *when, *when, house_id, *when)[0]
+    return Night(people, rounds, alone, bluffs)

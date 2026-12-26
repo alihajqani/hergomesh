@@ -25,6 +25,8 @@ class Config:
     web_port: int = WEB_PORT
     telegram_base: str = ""  # the https address of deploy/telegram-gateway.js; empty: Telegram itself
     telegram_secret: str = ""
+    square_chat_id: int | None = None  # the group for the whole city; None: there is none
+    square_link: str = ""  # the way in, which people in other chats see; empty: they do not hear of it
 
 
 def read_env_file(path) -> dict:
@@ -58,6 +60,9 @@ def load_config(env_path=".env", environ=os.environ) -> Config:
     base, secret = (values.get(f"TELEGRAM_{name}", "") for name in ("API_BASE", "GATEWAY_SECRET"))
     if base and not (base.startswith("https://") and secret):
         sys.exit("TELEGRAM_API_BASE must start with https:// and needs TELEGRAM_GATEWAY_SECRET.")
+    link = values.get("SQUARE_LINK", "")
+    if link and not link.startswith("https://t.me/"):
+        sys.exit("SQUARE_LINK must start with https://t.me/.")
     providers = []
     for number in (1, 2):
         url, key, model = (values.get(f"LLM_{number}_{part}", "")
@@ -83,4 +88,5 @@ def load_config(env_path=".env", environ=os.environ) -> Config:
         web_url=values.get("WEB_URL", ""),
         web_host=values.get("WEB_HOST") or "127.0.0.1",
         web_port=_number(values.get("WEB_PORT")) or WEB_PORT,
-        telegram_base=base, telegram_secret=secret)
+        telegram_base=base, telegram_secret=secret,
+        square_chat_id=_number(values.get("SQUARE_CHAT_ID")), square_link=link)

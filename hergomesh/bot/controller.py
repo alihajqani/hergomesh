@@ -79,6 +79,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         self.square_id = square_id  # the group for the whole city; None: there is none
         self.square_link = square_link  # the way in, for people in other chats
         self.pictures = pictures or {}  # of the cards in the square: "seat", "passed" and "caught"
+        self._door_moving = False
+        self._door_at, self._door_tries = float("-inf"), 0  # when to try it again, and how often it did not move
         self._refused = set()  # pictures that Telegram did not take
         self._forgot_at = float("-inf")  # when old names were last deleted
         self._erasing = set()  # players who left and whose old messages are being removed
@@ -143,6 +145,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         """A name for the journal; never a Telegram id."""
         if chat_id == self.news_channel_id:
             return "کانال خبر"
+        if chat_id == self.square_id:
+            return "میدون"
         if chat_id > 0:
             player = self.store.player_by_tg(chat_id)
             return f"{known_as(player['id'])}{player['nickname']}»" if player else "یه تازه‌وارد"
@@ -686,7 +690,14 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
 
     # ---- groups
 
+    def _is_hood(self, chat_id) -> bool:
+        """Groups have negative ids. The news channel and the square belong to the whole city."""
+        return chat_id < 0 and chat_id not in (self.news_channel_id, self.square_id)
+
     def bot_removed(self, chat_id):
+        if chat_id == self.square_id:
+            self._warn(texts.SQUARE_LOST)
+            return
         if self.store.run("UPDATE neighborhoods SET events_on=0 WHERE chat_id=?", chat_id).rowcount:
             stats.removed(self.store)
 
@@ -695,6 +706,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
 
         Messages in the old chat cannot be edited, so its open events are posted again.
         """
+        if old_chat_id == self.square_id:
+            self._warn(texts.square_moved(new_chat_id))
+            return
         if not self.store.one("SELECT 1 FROM neighborhoods WHERE chat_id=?", old_chat_id):
             return
         with self.store.tx():
@@ -709,6 +723,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
                 await self._post_event(event["id"], new_chat_id)
 
     async def bot_added(self, chat_id):
+        if not self._is_hood(chat_id):
+            return
         hood = self.store.neighborhood_for_chat(chat_id)
         self.store.run("UPDATE neighborhoods SET events_on=1 WHERE id=?", hood["id"])
         await self._send(chat_id, texts.group_intro(hood["name"]), self._group_menu())
@@ -730,6 +746,10 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         if command not in GROUP_COMMANDS:
             return
         if addressed_to and addressed_to.lower() != self.bot_username.lower():
+            return
+        if not self._is_hood(chat_id):
+            if chat_id == self.square_id and command == "/start":
+                await self._show_rules()
             return
         hood = self.store.neighborhood_for_chat(chat_id)
         self._touch(hood["id"])
@@ -803,11 +823,11 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
 
         if name in PRIVATE_ONLY and chat_id != tg_id:
             return Popup(texts.BAD_BUTTON)  # the answer is for this player alone
-        if name in GROUP_ONLY and (chat_id > 0 or chat_id == self.news_channel_id):
+        if name in GROUP_ONLY and not self._is_hood(chat_id):
             return Popup(texts.BAD_BUTTON)
 
         neighborhood_id = 0
-        if chat_id < 0 and chat_id != self.news_channel_id:  # groups have negative ids
+        if self._is_hood(chat_id):
             neighborhood_id = self.store.neighborhood_for_chat(chat_id)["id"]
             self._touch(neighborhood_id)
         player, is_new = self._player(tg_id, neighborhood_id or CENTER_ID)
@@ -1094,6 +1114,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         await self._open_heists(now)
         await self._open_city(now)
         await self._night_paper(now)
+        await self._tick_square(self.clock())
         await self._back_up(now)
         await self._hourly(self.clock())
 

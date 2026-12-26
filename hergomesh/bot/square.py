@@ -8,14 +8,18 @@ import logging
 import re
 
 from hergomesh.bot import texts
-from hergomesh.bot.messages import Button, Popup, Post, Send
+from hergomesh.bot.messages import Button, Doors, Popup, Post, Send
 from hergomesh.game import dares, square
 from hergomesh.game.errors import Refused
+
+DAY = square.DAY
 
 log = logging.getLogger(__name__)
 
 _BUTTON = re.compile(r"s:(\d{1,15}):(p[0-5]|x|g[012]|v[01]|f|r|n[1-3])")
 SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
+KNOCK = (10, 300)  # seconds before a door that did not move is tried again: at first, and at most
+STUCK_AFTER = 3  # tries before the owner hears of it
 SEAT = "seat"  # the picture of every card that has no result
 
 
@@ -23,6 +27,57 @@ class Square:
     def _square_buttons(self, card):
         return tuple(tuple(Button(label, f"s:{card.id}:{act}", style=style) for label, act, style in row)
                      for row in texts.square_buttons(card))
+
+    # ---- the hours
+
+    async def _tick_square(self, now):
+        if self.square_id is None or self._offline():
+            return
+        await self._move_door(now)
+        await self._sum_up_night(now)
+
+    async def _move_door(self, now):
+        """Open or close the chat when it is not as it should be, also after a restart."""
+        wanted = square.is_open(now)
+        state = f"{self.square_id}:{int(wanted)}"  # with the group, because the owner may choose another one
+        if self._door_moving or now < self._door_at or self.store.meta_get("square_door") == state:
+            return
+        self._door_moving = True  # before the request, so the next tick does not repeat it
+        try:
+            if await self.out(Doors(self.square_id, wanted)) is None:
+                self._door_tries += 1
+                self._door_at = now + min(KNOCK[0] * 2 ** (self._door_tries - 1), KNOCK[1])
+                if self._door_tries == STUCK_AFTER:
+                    self._warn(texts.SQUARE_STUCK)
+                return
+            self._door_tries = 0
+            self.store.meta_set("square_door", state)
+        finally:
+            self._door_moving = False
+        if wanted:
+            await self._send(self.square_id, texts.SQUARE_OPENED,
+                             ((Button(texts.BUTTON_SQUARE_NEW, "s:0:n1", style="success"),),))
+
+    async def _sum_up_night(self, now):
+        """One message when the last card of the evening is over."""
+        day = int(now // DAY)
+        if now % DAY < square.CLOSES or self.store.meta_get("square_night") == str(day) or dares.live(self.store):
+            return
+        self.store.meta_set("square_night", day)  # before the message, so nobody gets it twice
+        night = square.night(self.store, day)
+        if night.rounds:
+            await self._send(self.square_id, texts.square_night(night))
+
+    def _warn(self, text):
+        """Tell the owner. Not through the log, because the text may have the number of a group."""
+        if self.journal:
+            self.journal.alarm(text)
+
+    async def _show_rules(self):
+        """The message that the owner pins."""
+        if not self._repeated("square", "/start"):
+            await self._send(self.square_id, texts.SQUARE_RULES,
+                             ((Button(texts.BUTTON_SQUARE_CALL, url=texts.square_call_link(self.bot_username)),),))
 
     # ---- a new card
 

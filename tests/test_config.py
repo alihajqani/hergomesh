@@ -1,3 +1,5 @@
+import pytest
+
 from hergomesh.config import Config, load_config
 
 FILE = """# comment
@@ -55,3 +57,16 @@ def test_the_daily_copies_have_a_folder_unless_nobody_asked(tmp_path):
     assert load_config(tmp_path / "none", {}).backup_dir == "backups"
     assert load_config(tmp_path / "none", {"BACKUP_DIR": "/mnt/safe"}).backup_dir == "/mnt/safe"
     assert Config("42:TEST", None, None, "city.db", 3, []).backup_dir == ""  # so that no test writes there
+
+
+def test_the_square_is_off_until_it_has_a_group(tmp_path):
+    config = load_config(tmp_path / "none", {})
+    assert (config.square_chat_id, config.square_link) == (None, "")
+    config = load_config(tmp_path / "none", {"SQUARE_CHAT_ID": "-1007", "SQUARE_LINK": "https://t.me/+abc"})
+    assert (config.square_chat_id, config.square_link) == (-1007, "https://t.me/+abc")
+
+
+@pytest.mark.parametrize("link", ["t.me/+abc", "http://t.me/x", "https://example.com/x"])
+def test_a_wrong_way_into_the_square_stops_the_start(tmp_path, link):
+    with pytest.raises(SystemExit, match="SQUARE_LINK"):
+        load_config(tmp_path / "none", {"SQUARE_LINK": link})

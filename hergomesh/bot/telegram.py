@@ -419,7 +419,8 @@ async def run(config, session=None, journal=None):
         stages = Stages(Outbox(bot))
         app = App(store, referee, stages, me.username, config.owner_id,
                   config.news_channel_id, journal=journal, link=link,
-                  backup=partial(backup.daily, config.db_path, config.backup_dir) if config.backup_dir else None)
+                  backup=partial(backup.daily, config.db_path, config.backup_dir) if config.backup_dir else None,
+                  square_id=config.square_chat_id, square_link=config.square_link)
         app.inline = bool(me.supports_inline_queries)
         private = (*texts.PRIVATE_MENU, texts.DARE_MENU) if app.inline else texts.PRIVATE_MENU
         for menu, scope in ((private, BotCommandScopeAllPrivateChats()),

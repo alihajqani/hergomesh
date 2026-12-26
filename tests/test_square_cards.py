@@ -2,11 +2,13 @@
 
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 
+from hergomesh import news
 from hergomesh.bot import texts as words
-from hergomesh.bot.messages import Post
+from hergomesh.bot.messages import Doors, Post, Send
 from hergomesh.game import dares
 from hergomesh.game.rules import fa
 from hergomesh.journal import Journal
@@ -23,8 +25,13 @@ class Plaza(Street):
     def __init__(self, **options):
         super().__init__(start=options.pop("start", EVENING), square_id=SQUARE, **options)
         self.refuse = lambda message: False  # which cards Telegram does not take
+        self.refuse_door = lambda: False
 
     async def out(self, message):
+        if isinstance(message, Doors):
+            await asyncio.sleep(0)
+            if self.refuse_door():
+                return None
         if not isinstance(message, Post):
             return await super().out(message)
         await asyncio.sleep(0)
@@ -371,3 +378,190 @@ def test_the_journal_has_no_names(tmp_path):
 
 def test_the_privacy_text_says_what_is_read_in_the_square():
     assert "«کُری»" in words.PRIVACY
+
+
+# ---- the hours
+
+class Clocked(Plaza):
+    """Every step of the clock, with the doors apart."""
+
+    def doors(self):
+        return [m.open for m in self.sent if isinstance(m, Doors)]
+
+    def pass_time(self, until, step=30):
+        while self.now < until:
+            self.tick(after=step)
+
+    def at(self, clock):
+        """Tehran time on the day of EVENING."""
+        hour, minute = clock
+        return EVENING - EVENING % DAY + (hour * 60 + minute - 210) * 60
+
+    def said(self, start):
+        return [m for m in self.sent if isinstance(m, Send) and m.chat_id == SQUARE and m.text.startswith(start)]
+
+
+OPENED, SUMMED = words.SQUARE_OPENED[:12], "🌙 میدون امشب"
+
+
+def clocked(hour, minute=0, **options):
+    place = Clocked(**options)
+    place.now = place.at((hour, minute))
+    return place
+
+
+def test_the_square_opens_and_closes_once_an_evening():
+    place = clocked(20)
+    place.pass_time(place.at((23, 0)))
+    assert place.doors() == [False, True, False] and len(place.said(OPENED)) == 1
+    place.pass_time(place.at((23, 0)) + DAY, step=60)
+    assert place.doors() == [False, True, False, True, False] and len(place.said(OPENED)) == 2
+
+
+def test_a_restart_in_the_evening_opens_nothing_twice():
+    place = clocked(21, 16)
+    place.tick()
+    again = Clocked(store=place.store)
+    again.now = place.now + 60
+    again.tick()
+    assert place.doors() == [True] and again.doors() == [] and again.said(OPENED) == []
+
+
+def test_a_bot_that_starts_at_noon_closes_an_open_square():
+    place = clocked(12)
+    place.tick()
+    assert place.doors() == [False] and place.said("") == []
+
+
+def test_another_group_gets_its_own_door():
+    place = clocked(12)
+    place.tick()
+    other = Clocked(store=place.store)
+    other.app.square_id, other.now = -1008, place.now + 60
+    other.tick()
+    assert other.doors() == [False]
+
+
+def test_a_door_that_does_not_move_is_tried_again_with_pauses(tmp_path):
+    place = clocked(12, journal=Journal(tmp_path, clock=lambda: EVENING), owner_id=99)
+    asked = []
+    place.refuse_door = lambda: asked.append(place.now) or True
+    place.pass_time(place.now + 1800, step=1)
+    gaps = [round(b - a) for a, b in zip(asked, asked[1:])]
+    assert gaps[:6] == [10, 20, 40, 80, 160, 300] and set(gaps[6:]) == {300}
+    alarms = [m for m in place.sent if isinstance(m, Send) and m.chat_id == 99 and words.SQUARE_STUCK in m.text]
+    assert len(alarms) == 1
+    place.refuse_door = lambda: False
+    place.pass_time(place.now + 301, step=10)
+    assert place.doors() == [False]
+
+
+def test_two_ticks_at_once_move_the_door_once():
+    place = clocked(21, 16)
+
+    async def both():
+        await asyncio.gather(place.app.tick(), place.app.tick())
+    place.run(both())
+    assert place.doors() == [True] and len(place.said(OPENED)) == 1
+
+
+def test_nothing_is_tried_while_telegram_is_away():
+    place = clocked(21, 16)
+    place.app.link = SimpleNamespace(down=True, outages=lambda: [])
+    place.pass_time(place.now + 120)
+    assert place.doors() == []
+    place.app.link.down = False
+    place.tick(after=3)
+    assert place.doors() == [True]
+
+
+def test_the_opening_says_how_to_play_and_has_a_button():
+    place = clocked(21, 15)
+    place.tick()
+    [opening] = place.said(OPENED)
+    assert "کُری ۲" in opening.text and [[b.data for b in row] for row in opening.buttons] == [["s:0:n1"]]
+    place.touch(NIMA, "s:0:n1")
+    assert place.row()["stake"] == 1
+
+
+def test_the_night_is_summed_up_after_the_last_card():
+    place = clocked(21, 16)
+    for bluff in (False, True):  # an honest one is caught, then a bluff gets through
+        place.open(NIMA, "کُری", "p1" if bluff else "p0")
+        place.push(BABAK, "v1")
+        place.push(SARA, place.wrong() if bluff else place.right())
+        place.tick(after=30)
+    place.open(MINA)
+    place.tick(after=90)
+    place.now = place.at((21, 44)) + 50
+    place.open(DARA)
+    place.now += 20
+    assert place.said(SUMMED) == [] and place.tick(after=30) is not None and place.said(SUMMED) == []
+    place.pass_time(place.at((23, 0)))
+    [summary] = place.said(SUMMED)
+    assert "۵ نفر" in summary.text and "۴ دست" in summary.text and "۲ تاش" in summary.text
+    assert not any(name in summary.text for name in ("نیما", "سارا", "بابک", "Mina", "دارا"))
+    again = Clocked(store=place.store)
+    again.now = place.now
+    again.tick()
+    assert again.said(SUMMED) == []
+
+
+def test_a_night_without_a_round_has_no_summary():
+    place = clocked(21, 16)
+    place.say(NIMA, "کُری")
+    place.pass_time(place.at((23, 0)))
+    assert place.said(SUMMED) == []
+
+
+# ---- a group that is no neighborhood
+
+def test_the_square_never_becomes_a_neighborhood():
+    place = clocked(20, 30)
+    place.run(place.app.bot_added(SQUARE))
+    for text in ("/start", "/heist", "/here", "/top", "/settings on", "/plan"):
+        place.group(NIMA, text, chat=SQUARE)
+    for data in ("heist", "here", "top"):
+        assert place.tap(NIMA, data, chat=SQUARE) == words.BAD_BUTTON
+    place.pass_time(place.now + DAY, step=600)
+    assert place.store.one("SELECT COUNT(*) FROM neighborhoods")[0] == 1
+    assert place.store.one("SELECT COUNT(*) FROM events WHERE kind='heist'")[0] == 0
+
+
+def test_start_in_the_square_posts_the_message_to_pin():
+    place = clocked(12)
+    place.group(NIMA, "/start@testbot", chat=SQUARE)
+    [message] = place.said("")
+    assert "۲۱:۱۵" in message.text and "۲۱:۴۵" in message.text
+    assert [b.url for row in message.buttons for b in row] == ["https://t.me/testbot?start=square"]
+    place.group(SARA, "/start", chat=SQUARE)
+    assert len(place.said("")) == 1  # not twice in a moment
+
+
+def test_the_paper_goes_to_the_square_once():
+    place = clocked(20)
+    place.dm(NIMA, "/start")
+    news.record(place.store, 1, "other", "a story", 5, place.now)
+    place.pass_time(place.at((22, 0)))
+    assert len(place.said("📰")) == 1
+
+
+@pytest.mark.parametrize("change", ["moved", "removed"])
+def test_the_owner_hears_that_the_square_is_lost(tmp_path, change):
+    place = clocked(12, journal=Journal(tmp_path, clock=lambda: EVENING), owner_id=99)
+    place.tick()
+    if change == "moved":
+        place.run(place.app.chat_moved(SQUARE, -1009))
+    else:
+        place.app.bot_removed(SQUARE)
+    place.tick(after=3)
+    [alarm] = [m for m in place.sent if isinstance(m, Send) and m.chat_id == 99]
+    assert ("-1009" in alarm.text) is (change == "moved") and "SQUARE_CHAT_ID" in alarm.text
+    assert "-1009" not in "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+
+
+def test_without_the_setting_nothing_happens():
+    place = clocked(20)
+    place.app.square_id = None
+    place.pass_time(place.at((23, 0)))
+    assert place.sent == []

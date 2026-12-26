@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from hergomesh.game import dares, fights, offices, plans
+from hergomesh.game import dares, fights, offices, plans, square
 from test_controller import DAY, Town
 
 # These grow with every move of every player.
@@ -92,6 +92,7 @@ def test_the_square_does_not_read_the_history_of_the_city(town):
         dares.due(store, now)
         dares.live(store)
         dares.wait_for_taps(store, now)
+        square.night(store, int(now // DAY))
 
     assert scans(store, play) == set()
 

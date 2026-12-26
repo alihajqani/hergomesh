@@ -153,7 +153,7 @@ class Today:
     async def _deliver(self, day, now):
         text = paper.text(self.store, paper.unsent(self.store, day))
         groups = [hood["chat_id"] for hood in self._active_groups(now)]
-        for chat_id in ([self.news_channel_id] if self.news_channel_id else []) + groups:
+        for chat_id in [chat for chat in (self.news_channel_id, self.square_id) if chat] + groups:
             if paper.serve(self.store, day, chat_id):
                 await self._send(chat_id, text, (self._daily_link(),))
         for tg_id in paper.readers(self.store, day, groups):

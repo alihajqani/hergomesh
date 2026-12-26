@@ -1754,9 +1754,39 @@ def dare_note(card):
 
 DOORS = {True: "میدون باز شد", False: "میدون بسته شد"}
 BUTTON_SQUARE_NEW = "🥊 یه کُری تازه"
-SQUARE_HOUSE = "🌙 نگهبان شب"
+BUTTON_SQUARE_CALL = "🔔 خبرم کن"
+SQUARE_HOUSE = "نگهبان شب"
 SQUARE_CANCELLED = "لغو شد"
+SQUARE_RULES = """🥊 این‌جا میدونه؛ جای کل‌کل کل شهر.
+
+هر شب از ۲۱:۱۵ تا ۲۱:۴۵ بازه. بقیه‌ی روز این‌جا کسی نمی‌تونه بنویسه.
+
+بنویس «کُری» یا «کُری ۲». عددش شرطه: ۱ تا ۳ آبرو. بعد یواشکی می‌گی از کجا میای، راست یا بلوف، و یکی باید بگیردت.
+
+حریف پیدا نشد؟ نگهبان شب می‌شینه.
+
+دکمه رو بزن تا هر شب قبل از باز شدنش خبرت کنم."""
+SQUARE_OPENED = """🥊 میدون بازه، تا ۲۱:۴۵!
+
+بنویس «کُری ۲» یا دکمه رو بزن. کی جرئت داره؟"""
+SQUARE_STUCK = "میدون باز یا بسته نمی‌شه. نگاه کن بات تو گروه ادمین باشه و اجازه‌ی محدود کردن اعضا رو داشته باشه."
+SQUARE_LOST = "بات رو از میدون برداشتن. دوباره ادمینش کن، یا SQUARE_CHAT_ID رو تو .env خالی کن."
 SQUARE_ALONE = "🌙 کسی ننشست، نگهبان شب جاش وایساد. (نگهبان شب رباته و آبرو جابه‌جا نمی‌کنه.)"
+
+
+def square_moved(chat_id):
+    return f"شماره‌ی گروه میدون عوض شد. تو .env بنویس SQUARE_CHAT_ID={chat_id} و بات رو از نو روشن کن."
+
+
+def square_call_link(username):
+    return f"https://t.me/{username}?start=square"
+
+
+def square_night(night):
+    lines = [f"🌙 میدون امشب: {fa(night.people)} نفر، {fa(night.rounds)} دست"
+             + (f" که {fa(night.alone)} تاش جلوی {SQUARE_HOUSE} بود." if night.alone else ".")]
+    lines.append(f"🎭 {fa(night.bluffs)} تا بلوف گرفت." if night.bluffs else "🎭 هیچ بلوفی نگرفت!")
+    return "\n".join((*lines, "فردا شب ۲۱:۱۵، همین‌جا."))
 
 
 def square_call(stake):
@@ -1802,7 +1832,7 @@ def square_card(card):
                      f"رد بشه، {attacker} {wins} تا می‌گیره. گیر بیفته، {rival} {pays} تا.")
     else:
         parts.append(f"رد بشه، {attacker} {wins} تا می‌گیره. بگیریش، تو {pays} تا.\nنگهبان رو کجا می‌ذاری؟")
-    parts.append(f"تا {fa(SEAT)} ثانیه کسی ننشینه، {SQUARE_HOUSE} می‌شینه. بقیه هم رأی بدین!")
+    parts.append(f"تا {fa(SEAT)} ثانیه کسی ننشینه، 🌙 {SQUARE_HOUSE} می‌شینه. بقیه هم رأی بدین!")
     return "\n\n".join(parts)
 
 
