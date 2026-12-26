@@ -3,6 +3,15 @@
 A Persian game inside Telegram: Python 3.12, aiogram, SQLite, one process. Setup, commands and logs are in
 [README.md](README.md); why things are as they are is in `docs/superpowers/specs/`.
 
+## Most important: general, never case by case
+
+- A report, a screenshot or a failing test is one sample. Name the wider problem and solve that, not the sample.
+- No code, prompt line or word list that exists only to make one case pass. A prompt gets a principle, not the
+  sentence of the player who failed.
+- The first solution may not be the best: compare it with real alternatives, from all sides, before choosing.
+- Test it with cases nobody reported: other scenes, other wording, one player and many.
+- General is not bigger: take the simplest solution that covers the whole class.
+
 ## Root cause first
 
 - Find the cause before the fix, and fix it where it lives. The quickest patch is not the goal.
