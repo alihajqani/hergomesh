@@ -64,7 +64,7 @@ def test_a_call_goes_on_to_telegram_without_the_secret():
     ("/bot1:T/sendMessage", "POST", "wrong", "S", 401),
     ("/bot1:T/sendMessage", "POST", "undefined", None, 401),  # the secret was never set
     ("/bot1:T/sendMessage", "GET", "S", "S", 404),
-    ("/bot1:T/sendDocument", "POST", "S", "S", 404),
+    ("/bot1:T/sendAudio", "POST", "S", "S", 404),
     ("/bot1:T/deleteWebhook", "POST", "S", "S", 404),
     ("/file/bot1:T/a.jpg", "GET", "S", "S", 404),
     ("/bot1:T/../../x/sendMessage", "POST", "S", "S", 404),

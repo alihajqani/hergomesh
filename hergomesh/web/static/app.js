@@ -42,14 +42,17 @@ const ticket = (() => {
   } catch { return fresh || '' }
 })();
 
-async function call(path, body) {
+async function call(path, body, keepalive) {
   const reply = await fetch(path, {
-    method: body ? 'POST' : 'GET', cache: 'no-store',
+    method: body ? 'POST' : 'GET', cache: 'no-store', keepalive,
     headers: {Authorization: `tma ${ticket}`}, body: body && JSON.stringify(body)})
     .catch(error => { throw Object.assign(error, {status: 0}) });  // no connection
   if (!reply.ok) throw Object.assign(new Error(`${path}: ${reply.status}`), {status: reply.status});
   return reply.json();
 }
+
+/* What was shown, for the owner's report. Losing one does no harm; `keepalive` lets the last one leave. */
+const saw = what => { call('api/seen', {what}, true).catch(() => {}) };
 
 /* ---------- what the page remembers ---------- */
 let S = null;  // the last /api/state
@@ -240,6 +243,7 @@ function show(name) {
   $('toast').classList.remove('on');
   render();
   if (same) return;
+  saw(`tab:${name}`);
   $('view').scrollTop = 0;
   if (name === 'play') { free = false; if (log.childElementCount) follow() }
 }
@@ -412,11 +416,12 @@ document.addEventListener('click', async e => {
   const D = b.dataset;
   if (!S || over) return;
   if (D.go) { asked = 0; show(D.go) }
-  else if (D.place) PLACE[D.place]();
-  else if (D.group !== undefined) tell('web_app_open_tg_link', {path_full: `/${S.bot}?startgroup=city`});
-  else if (D.link) tell('web_app_open_tg_link', {path_full: D.link});
+  else if (D.place) { saw(`place:${D.place}`); PLACE[D.place]() }
+  else if (D.group !== undefined) { saw('group'); tell('web_app_open_tg_link', {path_full: `/${S.bot}?startgroup=city`}) }
+  else if (D.link) { saw('link'); tell('web_app_open_tg_link', {path_full: D.link}) }
   else if (D.theme) {
     const was = S.me.theme;
+    saw(`theme:${D.theme}`);
     S.me.theme = D.theme;
     render();
     try { await call('api/theme', {theme: D.theme}) } catch { S.me.theme = was; render(); toast('رنگ عوض نشد. یه بار دیگه بزن.') }
@@ -452,7 +457,11 @@ for (const type of ['wheel', 'touchmove']) $('view').addEventListener(type, () =
   const v = $('view');
   free = v.scrollHeight - v.scrollTop - v.clientHeight > 60;
 }, {passive: true});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S && !over) refresh().catch(() => {}) });
+document.addEventListener('visibilitychange', () => {
+  if (!S || over) return;
+  saw(document.hidden ? 'hide' : 'back');
+  if (!document.hidden) refresh().catch(() => {});
+});
 setInterval(() => { if (!document.hidden && S && !over && !mine.size) refresh().catch(() => {}) }, 30000);
 
 /* ---------- the door ---------- */
@@ -469,6 +478,7 @@ setInterval(() => { if (!document.hidden && S && !over && !mine.size) refresh().
       await sleep(Math.min(15000, 1000 * 2 ** tries));
     }
   }
+  saw('open');
   const style = getComputedStyle(document.documentElement);
   tell('web_app_set_header_color', {color: style.getPropertyValue('--bar').trim()});
   tell('web_app_set_background_color', {color: style.getPropertyValue('--page').trim()});

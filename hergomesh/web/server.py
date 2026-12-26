@@ -4,15 +4,25 @@ game, one database connection and one set of locks."""
 import asyncio
 import json
 import logging
+import re
+import secrets
+from collections import deque
 from pathlib import Path
 
 from aiohttp import web
 
 from hergomesh.bot import texts
+from hergomesh.journal import VIA
 from hergomesh.web import looks, signin
 from hergomesh.web.state import picture
 
 log = logging.getLogger(__name__)
+
+# What the page may say that it showed. A fixed list, so that a page cannot write its own words into the journal.
+SEEN = re.compile(r"open|back|hide|group|link|tab:(city|hoods|play|folk|me)|place:(cafe|hood|gym|bazaar|jail|clinic)"
+                  r"|theme:(kashi|anar|shab|zaferan|banafsh)")
+SEEN_PER_MINUTE = 60  # of one player
+SHARED_FOR = 900  # seconds that a file for Telegram to fetch stays there
 
 STATIC = Path(__file__).with_name("static")
 SAY_LIMIT = 2000  # characters
@@ -84,7 +94,25 @@ def _wish(body) -> tuple:
 def application(app, stages, token) -> web.Application:
     """The routes. `app` is the game's App and `stages` is what it sends its messages to."""
     running = set()
+    seen_at = {}  # player -> when the page last said what it showed
     app.at = stages.follow
+    shared = {}  # key -> (name, data, until when)
+
+    def share(name, data) -> str:
+        """Offer a file under an address that nobody can guess, and give its path."""
+        for key in [key for key, (_, _, until) in shared.items() if until <= app.clock()]:
+            del shared[key]
+        key = secrets.token_urlsafe(32)
+        shared[key] = name, data, app.clock() + SHARED_FOR
+        return f"/shared/{key}/{name}"
+
+    app.share = share
+
+    async def fetch(request):
+        name, data, until = shared.get(request.match_info["key"], (None, b"", 0))
+        if name != request.match_info["name"] or until <= app.clock():
+            raise web.HTTPNotFound(text="not found")
+        return web.Response(body=data, content_type="application/pdf", headers={"Cache-Control": "no-store"})
 
     def guest(request):
         kind, _, data = request.headers.get("Authorization", "").partition(" ")
@@ -97,6 +125,7 @@ def application(app, stages, token) -> web.Application:
         return tg_id, player
 
     async def play(tg_id, kind, value, message_id, act):
+        VIA.set("page")  # this task, and what it starts, is the page's
         with stages.on(tg_id, act=act) as stage:
             try:
                 if kind == "say":
@@ -123,6 +152,21 @@ def application(app, stages, token) -> web.Application:
         running.add(task)
         task.add_done_callback(running.discard)
         await asyncio.sleep(0)  # it starts before the next request is counted
+        return web.json_response({"ok": True})
+
+    async def seen(request):
+        tg_id, _ = guest(request)
+        what = (await _body(request)).get("what")
+        if not isinstance(what, str) or not SEEN.fullmatch(what):
+            raise _bad("unknown")
+        now, times = app.clock(), seen_at.setdefault(tg_id, deque())
+        while times and times[0] <= now - 60:
+            times.popleft()
+        if len(times) >= SEEN_PER_MINUTE:
+            raise web.HTTPTooManyRequests(text="wait")
+        times.append(now)
+        VIA.set("page")
+        app.page_seen(tg_id, what)
         return web.json_response({"ok": True})
 
     async def events(request):
@@ -159,7 +203,9 @@ def application(app, stages, token) -> web.Application:
     for path in STATIC.rglob("*"):
         if path.suffix in TYPES:
             server.router.add_get(f"/{path.relative_to(STATIC).as_posix()}", _file(path))
+    server.router.add_get("/shared/{key}/{name}", fetch)
     server.router.add_post("/api/do", do)
+    server.router.add_post("/api/seen", seen)
     server.router.add_get("/api/events", events)
     server.router.add_get("/api/state", state)
     server.router.add_post("/api/theme", theme)

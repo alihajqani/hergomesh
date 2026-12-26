@@ -62,6 +62,16 @@ class Doors:
 
 
 @dataclass
+class Document:
+    """A file for one person. With `url`, Telegram fetches it from there; else `data` is uploaded."""
+    chat_id: int
+    name: str
+    data: bytes
+    caption: str = ""
+    url: str | None = None
+
+
+@dataclass
 class Row:
     """One row of the inline list, and the card that a tap on it sends."""
     id: str

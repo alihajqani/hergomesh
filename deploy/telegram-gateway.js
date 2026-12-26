@@ -3,7 +3,7 @@
 // Secret of the Worker, and keep Workers Logs off: the address of a request contains the bot's token.
 const METHODS = new Set([
   "answerCallbackQuery", "answerInlineQuery", "editMessageMedia", "editMessageText", "getChatMember", "getMe",
-  "getUpdates", "sendDice", "sendMessage", "sendPhoto", "setChatMenuButton", "setChatPermissions", "setMyCommands",
+  "getUpdates", "sendDice", "sendDocument", "sendMessage", "sendPhoto", "setChatMenuButton", "setChatPermissions", "setMyCommands",
 ]);
 const CALL = /^\/bot[\w:-]+\/(\w+)$/;
 

@@ -26,6 +26,7 @@ ALARMS_KEPT = 50
 # it causes are theirs. Without it, the entry belongs to the city (a tick, for example).
 ACTOR = contextvars.ContextVar("journal_actor", default=None)
 CITY = "شهر"
+VIA = contextvars.ContextVar("journal_via", default=None)  # "page" for what was done there; else the chat
 
 _PHONE = re.compile(r"\+?\d(?:[ \-]?\d){6,}")  # \d matches Persian digits too
 _USERNAME = re.compile(r"@\w{3,}")
@@ -82,6 +83,8 @@ class Journal:
         at = self.clock()
         entry = {"at": at, "kind": kind, "actor": actor or ACTOR.get() or CITY,
                  "text": _short(text), **fields}
+        if VIA.get():
+            entry["via"] = VIA.get()
         line = json.dumps(entry, ensure_ascii=False) + "\n"
         with self._lock:
             try:

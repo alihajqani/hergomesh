@@ -20,7 +20,7 @@ from aiogram.exceptions import (ClientDecodeError, TelegramBadRequest, TelegramC
                                 TelegramNetworkError, TelegramRetryAfter, TelegramServerError,
                                 TelegramUnauthorizedError)
 from aiogram.methods import (AnswerCallbackQuery, AnswerInlineQuery, EditMessageMedia, EditMessageText, GetChatMember, GetMe,
-                             GetUpdates, SendDice, SendMessage, SendPhoto, SetChatMenuButton, SetChatPermissions,
+                             GetUpdates, SendDice, SendDocument, SendMessage, SendPhoto, SetChatMenuButton, SetChatPermissions,
                              SetMyCommands)
 from aiogram.types import Chat, Dice as TelegramDice, Message, ReplyKeyboardMarkup, Update, User
 
@@ -80,13 +80,13 @@ class FakeTelegram(BaseSession):
             raise self.start_failures.pop(0)
         if isinstance(method, GetMe):
             return User(**ME)
-        if isinstance(method, (SendMessage, EditMessageText, SendPhoto, EditMessageMedia, SetChatPermissions)) and self.failures:
+        if isinstance(method, (SendMessage, EditMessageText, SendPhoto, EditMessageMedia, SetChatPermissions, SendDocument)) and self.failures:
             raise self.failures.pop(0)
         if isinstance(method, AnswerCallbackQuery) and self.answer_failure:
             raise self.answer_failure
         if isinstance(method, AnswerInlineQuery) and self.inline_failure:
             raise self.inline_failure
-        if isinstance(method, (SendMessage, SendPhoto)):
+        if isinstance(method, (SendMessage, SendPhoto, SendDocument)):
             return Message(message_id=len(self.requests), date=SENT_AT,
                            chat=Chat(id=method.chat_id, type="private"))
         if isinstance(method, SendDice):
@@ -673,3 +673,14 @@ def test_an_unanswered_request_forgets_the_address_of_telegram():
             return False
     assert not asyncio.run(ask(asyncio.TimeoutError()))
     assert not asyncio.run(ask(ClientError("refused")))
+
+
+def test_blocking_the_bot_in_private_reaches_the_app():
+    room = Chatroom()
+    seen = []
+    room.app.bot_blocked = lambda tg_id, blocked: seen.append((tg_id, blocked))
+    for old, new in (("member", "kicked"), ("kicked", "member")):
+        member = lambda status: {"status": status, "user": ME, **({"until_date": 0} if status == "kicked" else {})}
+        room.feed(my_chat_member={"chat": {"id": 20, "type": "private"}, "from": user(20), "date": SENT_AT,
+                                  "old_chat_member": member(old), "new_chat_member": member(new)})
+    assert seen == [(20, True), (20, False)]

@@ -17,7 +17,7 @@ from aiogram.client.telegram import TelegramAPIServer
 from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramBadRequest, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import GetUpdates
-from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
+from aiogram.types import (BufferedInputFile, BotCommand, BotCommandScopeAllGroupChats,
                            BotCommandScopeAllPrivateChats, CallbackQuery, ChatMemberUpdated, ChatPermissions,
                            ChosenInlineResult, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery,
                            InlineQueryResultArticle, InlineQueryResultsButton, InputMediaPhoto,
@@ -30,7 +30,7 @@ from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
 from hergomesh.bot.square import load_pictures
-from hergomesh.bot.messages import REFUSED, Card, Doors, Edit, Popup, Post, Roll, Send
+from hergomesh.bot.messages import REFUSED, Card, Document, Doors, Edit, Popup, Post, Roll, Send
 from hergomesh.game import square
 from hergomesh.link import Link
 from hergomesh.referee import Referee
@@ -137,6 +137,11 @@ class Outbox:
         if isinstance(message, Roll):
             sent = await self.bot.send_dice(message.chat_id, emoji="🎲")
             return sent.dice.value
+        if isinstance(message, Document):
+            sent = await self.bot.send_document(message.chat_id,
+                                                message.url or BufferedInputFile(message.data, message.name),
+                                                caption=message.caption)
+            return sent.message_id
         if isinstance(message, Send):
             below = keyboard(message.keys) if message.keys else markup(message.buttons)
             sent = await self.bot.send_message(message.chat_id, message.text, reply_markup=below)
@@ -267,6 +272,12 @@ def dispatcher(app) -> Dispatcher:
     async def card_sent(result: ChosenInlineResult):
         app.dare_sent(result.from_user.id, result.inline_message_id, result.result_id)
 
+    @router.my_chat_member(F.chat.type == "private")
+    async def blocking(update: ChatMemberUpdated):
+        was, now = _inside(update.old_chat_member), _inside(update.new_chat_member)
+        if was != now:
+            app.bot_blocked(update.from_user.id, not now)
+
     @router.my_chat_member(F.chat.type.in_(GROUPS))
     async def membership(update: ChatMemberUpdated):
         was, now = _inside(update.old_chat_member), _inside(update.new_chat_member)
@@ -317,6 +328,9 @@ async def _open_page(bot, app, stages, config):
         log.error("the web app is off: WEB_URL must start with https://, or Telegram does not open it")
     elif url:
         page = await server.start(app, stages, config.bot_token, config.web_host, config.web_port)
+        if page:
+            share, base = app.share, url.rstrip("/")
+            app.share = lambda name, data: base + share(name, data)
     try:
         if page:
             await _answered(partial(bot.set_chat_menu_button, menu_button=MenuButtonWebApp(

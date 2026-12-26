@@ -27,7 +27,7 @@ You need Python 3.12 or newer and, to run the bot, a machine that can reach Tele
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/pip install "aiogram>=3,<4"
+.venv/bin/pip install "aiogram>=3,<4" "fpdf2>=2.8,<3" uharfbuzz
 cp .env.example .env
 ```
 
@@ -173,6 +173,12 @@ To give the journal to an AI, turn it into one readable text:
 python3 scripts/journal_export.py 2026-12-21 -o day.md
 ```
 
+## The behavior report
+
+Each day at 09:00 Tehran the owner gets a PDF about the game day before, in the private chat with the bot: who came, how often and for how long, chat against page, the hours, what was used, where visits ended and one row for each player (by number, without nicknames). `/behavior` sends it for the last day, `/behavior 7` for up to 30. A visit ends after 30 minutes of silence, because Telegram never says that somebody left. The page reports what it shows: opening, tabs, places and closing; closing is not always delivered.
+
+It needs `fpdf2` and `uharfbuzz` (`scripts/deploy.py --packages` installs them on the server). Through the gateway the server cannot upload a file of this size, so with `WEB_URL` set Telegram fetches it from the web app, under a random address that works for 15 minutes. The Cloudflare Worker must be the current `deploy/telegram-gateway.js`.
+
 ## What is kept about a player
 
 `/privacy` tells players what the game keeps, who sees it and that their texts go to a model service. The same screen, or `/forget`, deletes the account after a second question:
@@ -305,4 +311,4 @@ If `pytest` is missing from `.venv`, run `.venv/bin/pip install pytest` first.
 
 ## Language
 
-Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`), the ready scenes and the ready stories of fights (`hergomesh/game/seeds.py`), the puzzles (`hergomesh/game/cases.py`), the sample plans in `scripts/`, and the tests of Persian spelling.
+Code, comments and docs are in English. Persian appears only where the game needs it: the texts players read (`hergomesh/bot/texts.py` and, for the web app, `hergomesh/web/static/`), the names of players and places, the model prompts (`referee.py`, `judge.py`, `digest.py`), the owner's reports (`digest.py`, `journal.py`, `behavior.py`, `behavior_pdf.py`), the ready scenes and the ready stories of fights (`hergomesh/game/seeds.py`), the puzzles (`hergomesh/game/cases.py`), the sample plans in `scripts/`, and the tests of Persian spelling.

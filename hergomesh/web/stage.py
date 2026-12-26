@@ -12,7 +12,7 @@ import time
 from collections import deque
 from contextlib import contextmanager, nullcontext
 
-from hergomesh.bot.messages import Edit, Roll, Send
+from hergomesh.bot.messages import Document, Edit, Roll, Send
 from hergomesh.game.rules import SIDES
 
 WEB_ID = 2**50  # messages of the page have ids from here on; those of Telegram are much smaller
@@ -129,6 +129,8 @@ class Stages:
             stage.wake()
 
     async def __call__(self, message):
+        if isinstance(message, Document):  # the page has no place for a file
+            return await self.out(message)
         stage = _HERE.get()
         ours = stage is not None and message.chat_id == stage.tg_id
         from_page = isinstance(message, Edit) and message.message_id >= WEB_ID

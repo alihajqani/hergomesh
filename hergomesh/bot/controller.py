@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from hergomesh import digest, news, stats
 from hergomesh.bot import arrival, crew, detective, duty, fight, goodbye, screens, square, texts, today
 from hergomesh.bot.arrival import Arrival
+from hergomesh.bot.behavior import Behavior
 from hergomesh.bot.crew import Crew
 from hergomesh.bot.dare import Dares
 from hergomesh.bot.detective import Detective
@@ -56,12 +57,12 @@ PRIVATE_ONLY = {"jobs", "job", "write", "who", "rob", "bounty", "bail", "mission
 PEOPLE = 8  # how many players the list shows
 BOUNTIES = (100, 300)
 GROUP_COMMANDS = ("/start", "/plan", "/heist", "/top", "/here", "/settings")
-OWNER_COMMANDS = ("/ban", "/hide", "/scenes", "/drop", "/stats", "/report")  # not in the journal
+OWNER_COMMANDS = ("/ban", "/hide", "/scenes", "/drop", "/stats", "/report", "/behavior")  # not in the journal
 ALARM_GAP = 600  # seconds between two alarms to the owner
 LABELS_KEPT = 2000  # buttons whose words the journal remembers
 
 
-class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew, Goodbye):
+class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew, Goodbye, Behavior):
     BIG_STORY = BIG_STORY
 
     def __init__(self, store, referee, out, bot_username, owner_id=None, news_channel_id=None,
@@ -91,6 +92,8 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew,
         self._erasing = set()  # players who left and whose old messages are being removed
         self._erase_at = float("-inf")  # when to try that again after a failure
         self._alarmed_at = self._told_at = float("-inf")
+        self._behavior_at, self._behavior_failed = float("-inf"), None
+        self.share = None  # the web app serves a file and gives its address; None: the bot uploads
         self.bot_username = bot_username
         self.owner_id = owner_id
         self.news_channel_id = news_channel_id
@@ -145,6 +148,19 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew,
         return self.store.player(player_id)["nickname"]
 
     # ---- the journal
+
+    def page_seen(self, tg_id, what):
+        """The page says what it showed."""
+        self._note_person("page", what, tg_id)
+
+    def bot_blocked(self, tg_id, blocked):
+        """A player blocked the bot in private, or let it write again."""
+        self._note_person("block" if blocked else "unblock", "", tg_id)
+
+    def _note_person(self, kind, text, tg_id):
+        player = self.store.player_by_tg(tg_id)
+        if player and leave.until(self.store, player["id"]) is None:  # nothing is kept about who left
+            self._record(kind, text, tg_id)
 
     def _who(self, chat_id):
         """A name for the journal; never a Telegram id."""
@@ -504,6 +520,9 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew,
         elif command == "/report" and tg_id == self.owner_id and self.journal:
             now = self.clock()
             await self._report(now - digest.HOUR, now, asked=True)
+            return
+        elif command == "/behavior" and tg_id == self.owner_id and self.journal:
+            await self._ask_behavior(tg_id, arg)
             return
         else:
             reply = texts.HELP
@@ -1135,6 +1154,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Crew,
         await self._tick_square(self.clock())
         await self._back_up(now)
         await self._hourly(self.clock())
+        await self._daily_behavior(self.clock())
 
     async def _close(self, event_id, now):
         event = self.store.event(event_id)
