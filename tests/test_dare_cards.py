@@ -74,8 +74,8 @@ class Street(Town):
         [query] = [b.query_here for row in self.shown(card).buttons for b in row if b.query_here]
         return query
 
-    def honor(self, who):
-        return dares.honor(self.store, dares.person(self.store, who), self.now)
+    def crew(self, who):
+        return dares.crew(self.store, dares.person(self.store, who), self.now)
 
 
 def labels(message):
@@ -136,7 +136,7 @@ def test_a_round_in_a_chat_of_two():
     text = street.shown(card).text
     assert "نیما" in text and "سارا" in text and words.DARE_WAYS["window"] in text
     assert labels(street.shown(card)) == [words.BUTTON_REVENGE, words.BUTTON_FLAG]
-    assert (street.honor(NIMA), street.honor(SARA)) == (11, 9)
+    assert (street.crew(NIMA), street.crew(SARA)) == (11, 9)
 
 
 def test_a_round_in_a_group():
@@ -153,7 +153,7 @@ def test_a_round_in_a_group():
     assert street.dare(card)["state"] == "guarded"
     street.tick(after=1)
     text = street.shown(card).text
-    assert f"از {words.DARE_WAYS['roof']} اومد" in text and (street.honor(NIMA), street.honor(SARA)) == (8, 12)
+    assert f"از {words.DARE_WAYS['roof']} اومد" in text and (street.crew(NIMA), street.crew(SARA)) == (8, 12)
     assert "بابک" not in text and "Mina" not in text  # who only votes is not named
 
 
@@ -163,8 +163,8 @@ def test_two_taps_in_a_row():
     street.press(SARA, group, "g2")
     assert street.press(SARA, group, "g0") == words.DARE_STILL.format(words.DARE_AT["roof"])
     first = street.press(SARA, pair, "g2")
-    before = street.honor(SARA)
-    assert street.press(SARA, pair, "g2") == first and street.honor(SARA) == before
+    before = street.crew(SARA)
+    assert street.press(SARA, pair, "g2") == first and street.crew(SARA) == before
 
 
 def test_two_taps_at_the_same_moment():
@@ -179,7 +179,7 @@ def test_two_taps_at_the_same_moment():
 
     first, second, third = street.run(both())
     assert first == second and third == words.REFUSED["dare_over"]
-    assert street.honor(SARA) == 12 and street.honor(BABAK) == 10
+    assert street.crew(SARA) == 12 and street.crew(BABAK) == 10
 
 
 def test_a_third_person_cannot_take_the_guard():
@@ -188,7 +188,7 @@ def test_a_third_person_cannot_take_the_guard():
     street.press(SARA, card, "g2")
     before = street.shown(card)
     assert street.press(BABAK, card, "g0") == words.REFUSED["dare_taken"]
-    assert street.shown(card) is before and street.honor(BABAK) == 10
+    assert street.shown(card) is before and street.crew(BABAK) == 10
 
 
 def test_the_first_tap_makes_the_card_when_telegram_did_not_tell():
@@ -270,7 +270,7 @@ def test_a_flag_during_the_vote_stops_the_result():
     street.press(SARA, card, "g2")
     street.press(NIMA, card, "f")
     street.tick(after=60)
-    assert street.dare(card)["state"] == "peace" and street.honor(SARA) == 10
+    assert street.dare(card)["state"] == "peace" and street.crew(SARA) == 10
 
 
 # ---- when something breaks
@@ -296,7 +296,7 @@ def test_the_bot_stops_before_the_result_was_shown(tmp_path):
     street.store.db.close()
     back = Street(store=Store(path), start=NOON + 60)
     back.tick()
-    assert "سارا" in back.shown(card).text and back.honor(SARA) == 12
+    assert "سارا" in back.shown(card).text and back.crew(SARA) == 12
 
 
 def test_a_tap_that_waited_while_the_bot_was_off(tmp_path):
@@ -328,7 +328,7 @@ def test_while_telegram_cannot_be_reached_nothing_is_lost():
     street.press(SARA, voting, "g2")
     link.down = True
     assert [m for m in street.tick(after=DAY) if isinstance(m, Card)] == []  # no edit is wasted
-    assert street.dare(voting)["state"] == "caught" and street.honor(SARA) == 12
+    assert street.dare(voting)["state"] == "caught" and street.crew(SARA) == 12
     assert street.dare(idle)["state"] == "open"  # somebody may have tapped in time
     link.down = False
     street.tick(after=3)

@@ -171,7 +171,7 @@ class Square:
         return dares.open_square(self.store, tg_id, name, stake, now, again)
 
     def _affordable(self, tg_id, stake):
-        """The stake of a button, or less when the honor of this player is not enough for it."""
+        """The stake of a button, or less when the crew of this player is too small for it."""
         return min(stake, dares.highest_stake(self.store, tg_id, self.clock()))
 
     async def _post_card(self, dare_id):

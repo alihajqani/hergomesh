@@ -2,7 +2,8 @@
 
 The attacker picks a real way in secret and claims one, true or not. The rival puts a guard at one
 way. Who sends a card or taps on one is a person here, not a player of the city. No dice, no coins
-and no model: only honor, which moves from the loser to the winner.
+and no model: only the crew, some of whom go over from the loser to the winner. What a crew does in the city is
+in `game/crew.py`.
 
 A card is known by the id that Telegram gives to it (`inline_id`). What it still has to show is a
 version number, so that a restart or an outage does not lose the last edit.
@@ -25,9 +26,9 @@ from hergomesh.game.rules import BLANKS, HALF_SPACE, clean_text
 DAY = 86400
 TEHRAN = 12600  # seconds before UTC
 WAYS = ("door", "window", "roof")
-PASSED, CAUGHT = 1, 2  # honor for the attacker who gets through, and for the right guard
-START = 10  # honor on Saturday
-DAILY = 3  # honor that one person can take from another in a day
+PASSED, CAUGHT = 1, 2  # of the crew, for the attacker who gets through, and for the right guard
+START = 10  # the crew on Saturday, for who has fewer
+DAILY = 3  # how many one person can take from another in a day
 OPEN = DAY
 VOTING = 60  # seconds between the guard and the result, in a group
 VOTES_EVERY = 10  # seconds between two edits that only count votes
@@ -43,6 +44,7 @@ SQUARE_VOTING = 30
 SQUARE_DAILY = 6  # as DAILY, for stakes of up to three
 SQUARE_LIVE = 4  # open cards at the same time
 AWAKE = (9, 23)  # hours in Tehran
+HOUSE_PAYS = 1  # for the first win of a night against the night guard, so that an evening alone is worth something
 NAME_LIMIT = 24
 TWO = ("private", "sender")  # chats without anybody who could vote
 
@@ -87,7 +89,7 @@ class Card:
     votes: tuple  # how many say (true, bluff)
     past: tuple  # finished cards of the attacker, and how many of their claims were true
     score: tuple | None  # of the attacker and the rival, all rounds
-    honor: tuple | None  # of the attacker and the rival, right after this round
+    crew: tuple | None  # of the attacker and the rival, right after this round
     moved: int
     flagged: str | None
     version: int
@@ -106,7 +108,7 @@ def clean_name(name) -> str | None:
     return " ".join(kept.split())[:NAME_LIMIT].strip() or None
 
 
-# ---- people and honor
+# ---- people and their crew
 
 def person(store, tg_id) -> int:
     row = store.one("SELECT id FROM dare_people WHERE tg_id=?", tg_id)
@@ -122,14 +124,16 @@ def _week(now):
     return (int(now // DAY) - 2) // 7  # 1970-01-03 was a Saturday
 
 
-def honor(store, person_id, now) -> int:
+def crew(store, person_id, now) -> int:
+    """How many this person has. The column and the key in `after` are still called honor, which people bet before:
+    the version before this one must be able to go on with the database."""
     row = store.one("SELECT week, honor FROM dare_people WHERE id=?", person_id)
-    return row["honor"] if row["week"] == _week(now) else START
+    return row["honor"] if row["week"] == _week(now) else max(START, row["honor"])
 
 
-def _add_honor(store, person_id, points, now):
+def add_crew(store, person_id, count, now):
     store.run("UPDATE dare_people SET honor=?, week=? WHERE id=?",
-              honor(store, person_id, now) + points, _week(now), person_id)
+              crew(store, person_id, now) + count, _week(now), person_id)
 
 
 def _taken(store, winner, loser, now) -> int:
@@ -277,7 +281,7 @@ def in_square(store, dare_id) -> bool:
 
 def highest_stake(store, tg_id, now) -> int:
     """A player must be able to pay twice the stake. The lowest one is for everybody."""
-    has = honor(store, person(store, tg_id), now)
+    has = crew(store, person(store, tg_id), now)
     return max([stake for stake in square.STAKES if has >= CAUGHT * stake], default=square.STAKES[0])
 
 
@@ -450,13 +454,15 @@ def _resolve(store, dare_id, now):
     winner, loser, points = (rival, attacker, CAUGHT) if caught else (attacker, rival, PASSED)
     points *= dare["stake"]
     daily = SQUARE_DAILY if dare["chat"] == SQUARE else DAILY
-    moved = max(0, min(points, honor(store, loser, now), daily - _taken(store, winner, loser, now)))
-    if rival == house(store):
-        moved = 0  # or a player could collect honor from a bot
-    _add_honor(store, winner, moved, now)
-    _add_honor(store, loser, -moved, now)
+    moved = max(0, min(points, crew(store, loser, now), daily - _taken(store, winner, loser, now)))
+    if rival == house(store):  # he takes nothing, and pays from nowhere: not more, or a bot would feed the players
+        moved = 0 if caught or _taken(store, attacker, rival, now) else HOUSE_PAYS
+        add_crew(store, attacker, moved, now)
+    else:
+        add_crew(store, winner, moved, now)
+        add_crew(store, loser, -moved, now)
     _set_pair(store, winner, loser, points=points)
-    after = {"score": _pair(store, attacker, rival)[:2], "honor": [honor(store, attacker, now), honor(store, rival, now)]}
+    after = {"score": _pair(store, attacker, rival)[:2], "honor": [crew(store, attacker, now), crew(store, rival, now)]}
     _change(store, dare_id, state="caught" if caught else "passed", done_at=now, moved=moved, after=json.dumps(after))
 
 
@@ -500,7 +506,7 @@ def preview(store, hand, row) -> Card:
     """The card of a row in the list, before anybody sent it."""
     return Card(id=0, state="open", attacker=hand.name, rival=None, claim=row.claim, real=None, guard=None,
                 line=hand.line, crowd=hand.crowd, targeted=hand.targeted, votes=(0, 0), past=past(store, hand.person_id),
-                score=None, honor=None, moved=0, flagged=None, version=0)
+                score=None, crew=None, moved=0, flagged=None, version=0)
 
 
 def inline_id(store, dare_id) -> str:
@@ -525,7 +531,7 @@ def card(store, dare_id) -> Card:
         rival=names.get(str(rival)) or None, claim=dare["claim"], real=dare["real"] if over else None,
         guard=dare["guard"] if over else None, line=dare["line"], crowd=bool(dare["crowd"]),
         targeted=dare["target_id"] is not None, votes=(votes.get(1, 0), votes.get(0, 0)), past=past(store, dare["attacker_id"]),
-        score=tuple(score) if score else None, honor=tuple(after["honor"]) if after else None, moved=dare["moved"],
+        score=tuple(score) if score else None, crew=tuple(after["honor"]) if after else None, moved=dare["moved"],
         flagged=(names.get(str(dare["flag_id"])) or "") if dare["flag_id"] else None, version=dare["version"],
         stake=dare["stake"], square=dare["chat"] == SQUARE, house=dare["defender_id"] == house(store),
         message_id=dare["message_id"], pictured=bool(dare["pictured"]))

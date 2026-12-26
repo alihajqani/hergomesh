@@ -143,7 +143,7 @@ def test_alone_there_is_a_result_after_90_seconds():
     place.tick(after=3)
     text = place.card().text
     assert words.SQUARE_HOUSE in text and "رباته" in text and "آبرو رسید" not in text and "حساب دونفره" in text
-    assert place.labels() == [words.BUTTON_SQUARE_NEW] and place.honor(NIMA) == 10
+    assert place.labels() == [words.BUTTON_SQUARE_NEW] and place.crew(NIMA) == 10 + (place.row()["state"] == "passed")
 
 
 @pytest.mark.parametrize("pick", ["p0", "p1", "p2", "p3", "p4", "p5"])
@@ -211,7 +211,7 @@ def test_a_stake_of_a_button_is_never_more_than_the_player_can_pay():
     place.open(NIMA, "کُری ۳")
     place.push(SARA, place.right())
     place.tick(after=30)
-    assert place.honor(NIMA) == 4
+    assert place.crew(NIMA) == 4
     place.push(NIMA, "r")
     assert place.row()["stake"] == 2
 
@@ -230,7 +230,7 @@ def test_the_author_takes_the_card_back():
 @pytest.mark.parametrize("call, code", [("کُری ۵", "square_range"), ("کُری ۰", "square_range"), ("کُری ۲", "square_poor")])
 def test_a_refusal_is_said_in_the_group_at_most_once_a_minute(call, code):
     place = Plaza()
-    dares._add_honor(place.store, dares.person(place.store, NIMA), -8, place.now)
+    dares.add_crew(place.store, dares.person(place.store, NIMA), -8, place.now)
     assert [m.text for m in place.say(NIMA, call)] == [words.REFUSED[code]]
     place.now += 59
     assert place.say(NIMA, call) == []

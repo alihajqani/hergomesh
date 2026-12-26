@@ -1,4 +1,4 @@
-"""The dare: a hidden way, a claim, a guard, and honor between two people. Rules only."""
+"""The dare: a hidden way, a claim, a guard, and a crew between two people. Rules only."""
 
 import pytest
 
@@ -47,8 +47,8 @@ class Yard:
     def card(self, dare):
         return dares.card(self.store, dare)
 
-    def honor(self, who):
-        return dares.honor(self.store, self.id(who), self.now)
+    def crew(self, who):
+        return dares.crew(self.store, self.id(who), self.now)
 
 
 @pytest.fixture
@@ -95,12 +95,12 @@ def test_in_a_chat_of_two_the_guard_decides_at_once(yard):
     yard.guard(dare, SARA, "door")
     card = yard.card(dare)
     assert card.state == "passed" and card.real == "window" and card.guard == "door"
-    assert (yard.honor(NIMA), yard.honor(SARA)) == (11, 9) and card.score == (1, 0)
+    assert (yard.crew(NIMA), yard.crew(SARA)) == (11, 9) and card.score == (1, 0)
 
 
 def test_the_right_guard_wins_two(yard):
     yard.round(NIMA, SARA, caught=True)
-    assert (yard.honor(NIMA), yard.honor(SARA)) == (8, 12)
+    assert (yard.crew(NIMA), yard.crew(SARA)) == (8, 12)
 
 
 def test_blind_play_gives_both_sides_the_same():
@@ -129,7 +129,7 @@ def test_two_taps_in_a_row_count_once(yard):
     dare = yard.send(NIMA, chat_type="private")
     assert yard.guard(dare, SARA, "door") is True
     assert yard.guard(dare, SARA, "door") is False and yard.guard(dare, SARA, "roof") is False
-    assert yard.honor(SARA) == 12 and yard.card(dare).guard == "door"
+    assert yard.crew(SARA) == 12 and yard.card(dare).guard == "door"
 
 
 def test_the_guard_does_not_move_while_the_others_vote(yard):
@@ -140,13 +140,13 @@ def test_the_guard_does_not_move_while_the_others_vote(yard):
     assert yard.card(dare).guard == "roof"
 
 
-def test_closing_twice_moves_honor_once(yard):
+def test_closing_twice_moves_the_crew_once(yard):
     """Two ticks may overlap."""
     dare = yard.send(NIMA)
     yard.guard(dare, SARA, "door")
     dares.close(yard.store, dare, NOW + 60)
     dares.close(yard.store, dare, NOW + 63)
-    assert yard.honor(SARA) == 12
+    assert yard.crew(SARA) == 12
 
 
 def test_closing_before_its_time_does_nothing(yard):
@@ -172,7 +172,7 @@ def test_after_a_day_nobody_dared(yard):
     dare = yard.send(NIMA)
     assert dares.due(yard.store, NOW + DAY - 1) == []
     dares.close(yard.store, dare, NOW + DAY)
-    assert yard.card(dare).state == "expired" and yard.honor(NIMA) == 10
+    assert yard.card(dare).state == "expired" and yard.crew(NIMA) == 10
     refused("dare_over", yard.guard, dare, SARA, "door")
 
 
@@ -206,42 +206,45 @@ def test_a_finished_card_takes_no_votes(yard):
     refused("dare_over", dares.vote, yard.store, yard.round(NIMA, SARA), yard.id(BABAK), True)
 
 
-# ---- honor
+# ---- the crew
 
-def test_honor_is_ten_again_on_saturday(yard):
-    yard.round(NIMA, SARA)
-    friday, saturday = (TODAY + 3) * DAY - 1, (TODAY + 3) * DAY
-    assert (friday // DAY) % 7 == 1 and (saturday // DAY) % 7 == 2  # 1970-01-01 was a Thursday
-    yard.now = friday
-    assert yard.honor(SARA) == 12
-    yard.now = saturday
-    assert yard.honor(SARA) == yard.honor(NIMA) == 10
+@pytest.mark.parametrize("friday, saturday", [(0, 10), (4, 10), (10, 10), (12, 12), (31, 31)])
+def test_on_saturday_nobody_has_fewer_than_ten_and_nobody_loses_any(yard, friday, saturday):
+    last, first = (TODAY + 3) * DAY - 1, (TODAY + 3) * DAY
+    assert (last // DAY) % 7 == 1 and (first // DAY) % 7 == 2  # 1970-01-01 was a Thursday
+    dares.add_crew(yard.store, yard.id(NIMA), friday - 10, yard.now)
+    yard.now = last
+    assert yard.crew(NIMA) == friday
+    yard.now = first
+    assert yard.crew(NIMA) == saturday
+    dares.add_crew(yard.store, yard.id(NIMA), -3, yard.now)
+    assert yard.crew(NIMA) == saturday - 3  # counted from the new number
 
 
 def test_nobody_loses_more_than_three_a_day_to_the_same_person(yard):
     for _ in range(3):
         last = yard.round(NIMA, SARA)
-    assert (yard.honor(NIMA), yard.honor(SARA)) == (7, 13)
+    assert (yard.crew(NIMA), yard.crew(SARA)) == (7, 13)
     assert yard.card(last).moved == 0 and yard.card(last).score == (0, 6)  # the score goes on
     yard.round(NIMA, BABAK)
-    assert yard.honor(NIMA) == 5  # another person may still win
+    assert yard.crew(NIMA) == 5  # another person may still win
     yard.now += DAY
     yard.round(NIMA, SARA)
-    assert yard.honor(NIMA) == 3
+    assert yard.crew(NIMA) == 3
 
 
 def test_the_limit_counts_both_roles(yard):
     yard.round(NIMA, SARA)  # Sara takes 2 as the guard
     for _ in range(3):
         yard.round(SARA, NIMA, caught=False)  # and 1 as the attacker
-    assert yard.honor(NIMA) == 7
+    assert yard.crew(NIMA) == 7
 
 
-def test_honor_never_goes_below_zero(yard):
+def test_a_crew_never_goes_below_zero(yard):
     for rival in range(100, 107):
         NAMES[rival] = "x"
         yard.round(NIMA, rival)
-    assert yard.honor(NIMA) == 0
+    assert yard.crew(NIMA) == 0
 
 
 # ---- the revenge
@@ -293,7 +296,7 @@ def test_a_flag_before_the_result_ends_the_round_without_points(yard):
     dares.flag(yard.store, dare, SARA, "Sara", NOW)
     dares.close(yard.store, dare, NOW + 60)
     card = yard.card(dare)
-    assert card.state == "peace" and card.flagged == "Sara" and yard.honor(SARA) == 10
+    assert card.state == "peace" and card.flagged == "Sara" and yard.crew(SARA) == 10
 
 
 def test_the_attacker_may_take_a_card_back(yard):
@@ -311,7 +314,7 @@ def test_a_flag_after_the_result_keeps_the_result(yard):
     dare = yard.round(NIMA, SARA)
     dares.flag(yard.store, dare, NIMA, "Nima", NOW)
     card = yard.card(dare)
-    assert card.state == "caught" and card.flagged == "Nima" and yard.honor(SARA) == 12
+    assert card.state == "caught" and card.flagged == "Nima" and yard.crew(SARA) == 12
 
 
 def test_after_a_flag_the_other_one_cannot_aim_at_this_person(yard):

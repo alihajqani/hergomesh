@@ -98,8 +98,8 @@ class Plaza:
     def card(self, dare):
         return dares.card(self.store, dare)
 
-    def honor(self, *people):
-        return tuple(dares.honor(self.store, self.id(who), self.now) for who in people)
+    def crew(self, *people):
+        return tuple(dares.crew(self.store, self.id(who), self.now) for who in people)
 
 
 @pytest.fixture
@@ -116,18 +116,18 @@ def refused(code, action, *args):
 def test_a_right_guard_wins_twice_the_stake(plaza):
     card = plaza.duel(NIMA, SARA, stake=2)
     assert (card.state, card.moved, card.stake, card.score) == ("caught", 4, 2, (0, 4))
-    assert plaza.honor(NIMA, SARA) == (6, 14) == card.honor
+    assert plaza.crew(NIMA, SARA) == (6, 14) == card.crew
 
 
 def test_getting_through_wins_the_stake(plaza):
     card = plaza.duel(NIMA, SARA, stake=2, caught=False)
-    assert (card.state, card.moved, card.score) == ("passed", 2, (2, 0)) and plaza.honor(NIMA, SARA) == (12, 8)
+    assert (card.state, card.moved, card.score) == ("passed", 2, (2, 0)) and plaza.crew(NIMA, SARA) == (12, 8)
 
 
 def test_one_person_takes_at_most_six_a_day(plaza):
     plaza.duel(NIMA, SARA, stake=3)
     second = plaza.duel(NIMA, SARA, stake=2)
-    assert second.moved == 0 and plaza.honor(NIMA, SARA) == (4, 16)
+    assert second.moved == 0 and plaza.crew(NIMA, SARA) == (4, 16)
     assert plaza.duel(NIMA, BABAK, stake=2).moved == 4  # another person may
 
 
@@ -147,9 +147,9 @@ def test_a_stake_is_one_to_three(plaza, stake):
     refused("square_range", plaza.seat, NIMA, stake)
 
 
-def test_a_stake_needs_twice_the_honor(plaza):
-    for honor, stake, allowed in ((3, 2, False), (4, 2, True), (5, 3, False), (3, 1, True), (0, 1, True)):
-        dares._add_honor(plaza.store, plaza.id(NIMA), honor - plaza.honor(NIMA)[0], plaza.now)
+def test_a_stake_needs_twice_the_crew(plaza):
+    for has, stake, allowed in ((3, 2, False), (4, 2, True), (5, 3, False), (3, 1, True), (0, 1, True)):
+        dares.add_crew(plaza.store, plaza.id(NIMA), has - plaza.crew(NIMA)[0], plaza.now)
         if allowed:
             dares.cancel(plaza.store, plaza.seat(NIMA, stake), NIMA, plaza.now)
         else:
@@ -202,7 +202,7 @@ def test_a_card_without_a_pick_is_cancelled_after_60_seconds(plaza):
     plaza.later(59)
     assert plaza.card(dare).state == "picking"
     plaza.later(1)
-    assert plaza.card(dare).state == "cancelled" and plaza.honor(NIMA) == (10,)
+    assert plaza.card(dare).state == "cancelled" and plaza.crew(NIMA) == (10,)
 
 
 def test_nobody_cancels_after_somebody_sat_down(plaza):
@@ -229,8 +229,44 @@ def test_the_night_guard_sits_down_after_90_seconds(plaza):
     assert plaza.card(dare).state == "open"
     plaza.later(1)
     card = plaza.card(dare)
-    assert card.house and card.state in ("passed", "caught") and card.moved == 0 and plaza.honor(NIMA) == (10,)
+    assert card.house and card.state in ("passed", "caught") and card.moved == (card.state == "passed")
+    assert plaza.crew(NIMA) == (10 + card.moved,)
     assert card.score == ((3, 0) if card.state == "passed" else (0, 6))
+
+
+def test_the_first_win_of_a_night_against_the_night_guard_brings_one(plaza, monkeypatch):
+    stands = {"way": "door"}
+    monkeypatch.setattr(dares.square, "guess", lambda *_: stands["way"])
+    assert plaza.alone(NIMA).moved == 0 and plaza.crew(NIMA) == (10,)  # caught: it costs nothing
+    stands["way"] = "roof"
+    assert plaza.alone(NIMA).moved == 1 and plaza.crew(NIMA) == (11,)
+    assert plaza.alone(NIMA).moved == 0 and plaza.crew(NIMA) == (11,)
+    assert plaza.alone(SARA).moved == 1  # everybody has a first win
+    plaza.later(DAY)
+    assert plaza.alone(NIMA).moved == 1
+    assert dares.crew(plaza.store, dares.house(plaza.store), plaza.now) == 10
+
+
+def test_the_night_guard_pays_one_whatever_the_stake(plaza, monkeypatch):
+    monkeypatch.setattr(dares.square, "guess", lambda *_: "roof")
+    dare = plaza.open(NIMA, stake=3)
+    plaza.later(dares.SEAT)
+    assert plaza.card(dare).moved == 1 and plaza.card(dare).crew[0] == 11
+
+
+def test_a_win_against_a_person_is_not_the_first_against_the_night_guard(plaza, monkeypatch):
+    monkeypatch.setattr(dares.square, "guess", lambda *_: "roof")
+    plaza.duel(NIMA, SARA, caught=False)
+    assert plaza.alone(NIMA).moved == 1 and plaza.crew(NIMA) == (12,)
+
+
+def test_who_used_the_crew_meanwhile_pays_what_is_left(plaza):
+    dare = plaza.open(NIMA, stake=3)
+    dares.add_crew(plaza.store, plaza.id(NIMA), -8, plaza.now)
+    plaza.guard(dare, SARA)
+    plaza.later(dares.SQUARE_VOTING)
+    card = plaza.card(dare)
+    assert card.moved == 2 and card.crew == (0, 12) == plaza.crew(NIMA, SARA)
 
 
 def test_the_night_guard_also_answers_a_revenge_that_nobody_took(plaza):
@@ -239,7 +275,8 @@ def test_the_night_guard_also_answers_a_revenge_that_nobody_took(plaza):
     assert plaza.card(dare).targeted and plaza.card(dare).rival == "Sara"
     refused("dare_not_yours", plaza.guard, dare, BABAK)
     plaza.later(90)
-    assert plaza.card(dare).house and plaza.honor(NIMA, SARA) == (8, 12)
+    card = plaza.card(dare)
+    assert card.house and plaza.crew(NIMA, SARA) == (8 + card.moved, 12)
 
 
 def test_after_the_white_flag_a_revenge_is_an_ordinary_card(plaza):

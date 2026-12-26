@@ -1697,11 +1697,11 @@ def _dare_honor(card, attacker, rival):
     winner = rival if card.state == "caught" else attacker
     if card.moved:
         won = f"🎖 {fa(card.moved)} آبرو رسید به {winner}."
-    elif card.honor[0 if card.state == "caught" else 1] == 0:
+    elif card.crew[0 if card.state == "caught" else 1] == 0:
         won = "🎖 بازنده دیگه آبرویی نداشت که بره!"
     else:
         won = f"🎖 از یه نفر روزی بیشتر از {fa(SQUARE_DAILY if card.square else HONOR_DAILY)} آبرو نمی‌شه گرفت، پس فقط حساب دونفره {fa(points)} تا جلو رفت."
-    return f"{won} الان {attacker} {fa(card.honor[0])} تا داره و {rival} {fa(card.honor[1])} تا."
+    return f"{won} الان {attacker} {fa(card.crew[0])} تا داره و {rival} {fa(card.crew[1])} تا."
 
 
 def _dare_score(card, attacker, rival):
