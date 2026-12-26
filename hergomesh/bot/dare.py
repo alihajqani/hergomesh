@@ -121,9 +121,13 @@ class Dares:
 
     async def _show_dare(self, dare_id):
         """Bring the card up to date, if it is its turn. Taps and ticks may ask for it at the same time."""
-        if dare_id in self._showing or self._offline() or dare_id not in dares.waiting(self.store, self.clock()):
+        now = self.clock()
+        if dare_id in self._showing or self._offline() or dare_id not in dares.waiting(self.store, now):
             return
+        if dares.in_square(self.store, dare_id) and dares.only_votes(self.store, dare_id) and self._square_busy():
+            return  # it stays in the list of what waits
         self._showing.add(dare_id)
+        dares.showing(self.store, dare_id, now)
         arrived, version = None, 0
         try:
             card = dares.card(self.store, dare_id)

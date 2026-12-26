@@ -14,7 +14,7 @@ from functools import partial
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
-from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramNetworkError,
+from aiogram.exceptions import (AiogramError, ClientDecodeError, TelegramBadRequest, TelegramNetworkError,
                                 TelegramRetryAfter, TelegramServerError)
 from aiogram.methods import GetUpdates
 from aiogram.types import (BotCommand, BotCommandScopeAllGroupChats,
@@ -30,7 +30,7 @@ from hergomesh import backup
 from hergomesh.bot import texts
 from hergomesh.bot.controller import App
 from hergomesh.bot.square import load_pictures
-from hergomesh.bot.messages import Card, Doors, Edit, Popup, Post, Roll, Send
+from hergomesh.bot.messages import REFUSED, Card, Doors, Edit, Popup, Post, Roll, Send
 from hergomesh.game import square
 from hergomesh.link import Link
 from hergomesh.referee import Referee
@@ -76,7 +76,7 @@ def keyboard(rows):
 
 class Outbox:
     """Delivers the App's messages. Returns the message id, or the number of a die,
-    or None if it was not delivered."""
+    or None if it was not delivered. REFUSED: Telegram may take this card with another picture."""
 
     def __init__(self, bot, sleep=asyncio.sleep):
         self.bot = bot
@@ -121,7 +121,8 @@ class Outbox:
                 error, pause = refusal, None
             if pause is None:
                 log.warning("a message was not delivered: %s", error)
-                return None
+                blamed = isinstance(message, Post) and message.picture and isinstance(error, TelegramBadRequest)
+                return REFUSED if blamed else None
             await self.sleep(wait)
 
     async def _turn(self):
@@ -232,7 +233,9 @@ def dispatcher(app) -> Dispatcher:
     def in_square(message):
         return app.square_id is not None and message.chat.id == app.square_id
 
-    @router.message(in_square, F.from_user.is_bot.is_(False), ~F.sender_chat, F.text.func(square.stake_of).is_not(None))
+    # `func` is also called for what is not there, so `F.text` and `F.message` come before it.
+    @router.message(F.text, in_square, F.from_user.is_bot.is_(False), ~F.sender_chat,
+                    F.text.func(square.stake_of).is_not(None))
     async def call(message: Message):
         await app.square_text(message.from_user.id, message.from_user.first_name, message.text)
 
@@ -240,7 +243,7 @@ def dispatcher(app) -> Dispatcher:
     async def group(message: Message, bot: Bot):
         await _group_message(app, bot, message)
 
-    @router.callback_query(F.data.startswith("s:"), F.message.func(in_square))
+    @router.callback_query(F.data.startswith("s:"), F.message, F.message.func(in_square))
     async def square_tap(query: CallbackQuery):
         await _answer_tap(query, app.square_tap(query.from_user.id, query.from_user.first_name, query.message.message_id,
                                                 query.data, bool(getattr(query.message, "photo", None))))

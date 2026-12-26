@@ -262,6 +262,11 @@ def found(store, dare_id, message_id, pictured):
               message_id, int(pictured), dare_id)
 
 
+def moved(store):
+    """The group of the square got a new number. Its messages stayed in the old chat, where nobody can edit them."""
+    store.run("UPDATE dares SET message_id=NULL WHERE chat=?", SQUARE)
+
+
 def in_square(store, dare_id) -> bool:
     return bool(store.one("SELECT 1 FROM dares WHERE id=? AND chat=?", dare_id, SQUARE))
 
@@ -529,12 +534,25 @@ def waiting(store, now) -> list:
         " AND (chat IS NOT ? OR message_id IS NOT NULL) ORDER BY show_at, id", now, TRIES, SQUARE)]
 
 
+def only_votes(store, dare_id) -> bool:
+    """Whether nothing but the count of the votes is new on this card. The result shows them anyway."""
+    dare = _row(store, dare_id)
+    return dare["show_at"] > 0 and dare["tries"] == 0 and dare["done_at"] is None
+
+
+def showing(store, dare_id, now):
+    """An edit is on its way. A change that cannot wait sets `show_at` to 0 again, so `shown` can tell."""
+    store.run("UPDATE dares SET show_at=? WHERE id=?", now + VOTES_EVERY, dare_id)
+
+
 def shown(store, dare_id, version, arrived, now):
-    """How an edit ended. The card may have changed in the meantime: then it waits again."""
+    """How an edit ended. The card may have changed in the meantime: then it waits again, or is next at once."""
     if arrived:
-        store.run("UPDATE dares SET shown=?, tries=0, show_at=? WHERE id=?", version, now + VOTES_EVERY, dare_id)
+        store.run("UPDATE dares SET shown=?, tries=0, show_at=CASE WHEN show_at=0 AND version>? THEN 0 ELSE ? END"
+                  " WHERE id=?", version, version, now + VOTES_EVERY, dare_id)
     else:
-        store.run("UPDATE dares SET tries=tries+1, show_at=?+?*(1<<(tries+1)) WHERE id=?", now, RETRY, dare_id)
+        store.run("UPDATE dares SET tries=tries+1, show_at=?+?*(1<<(tries+1)) WHERE id=? AND NOT"
+                  " (show_at=0 AND version>?)", now, RETRY, dare_id, version)
 
 
 # ---- a private word for a caught attacker

@@ -40,6 +40,9 @@ class Card:
     note: str = ""  # the same without names, for the journal
 
 
+REFUSED = 0  # instead of the number of a `Post`: Telegram answered, and does not take its picture
+
+
 @dataclass
 class Post:
     """A card in the square. Without a message number it is new, with one it replaces that message."""

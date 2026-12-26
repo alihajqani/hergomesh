@@ -105,6 +105,11 @@ alone. It is good enough for a trial with friends before anything is built.
 | Restart in the middle | the card is in the database | it goes on; open seats get two more minutes |
 | Telegram away at 21:15 or 21:45 | the wanted state is compared at every tick, with growing pauses | it opens or closes late; the owner gets an alarm |
 | The bot may not close the chat | the hours still count for cards | «میدون ۲۱:۱۵ باز می‌شه», at most once a minute; the owner gets an alarm |
+| The square is crowded (12 requests in a minute) | every vote is counted | cards, rivals and results come first; new votes show later or with the result |
+| Telegram refuses a picture | it is left out until the next start | the card is plain text; the owner gets an alarm |
+| No answer, or "too many requests" | a new card: the row is deleted; an edit: it is tried again | no second card, and no picture is blamed |
+| The group gets a new number | the bot follows it until the next start; cards that were open end unseen | the owner gets the number for `.env` |
+| The group was a neighborhood before | what is open there ends, then that neighborhood has no group | no more heists or city events |
 | No model | nothing: the square does not use one | no difference |
 
 ## The way from nobody to a public link
@@ -128,5 +133,7 @@ the owner moderates by hand, which the half hour makes possible.
 ## Not known yet
 
 - Whether edits count in Telegram's limit for a group (about 20 messages a minute, from secondary sources). If they
-  do, four cards at once may be too many; the first full night shows it.
+  do, four cards at once may be too many; the first full night shows it. In a simulation of 300 people with that limit,
+  the cards alone sometimes need more than 20: half of the results come at once, nine of ten within 5 seconds, the
+  slowest after 36.
 - Whether people who do not know each other care about honor that buys nothing. Step 0 is the cheapest answer.

@@ -7,10 +7,11 @@ Cards show Telegram names, so the journal gets notes and popups, which have none
 import json
 import logging
 import re
+from collections import deque
 from pathlib import Path
 
 from hergomesh.bot import texts
-from hergomesh.bot.messages import Button, Doors, Popup, Post, Send
+from hergomesh.bot.messages import REFUSED, Button, Doors, Popup, Post, Send
 from hergomesh.game import dares, opening, square
 from hergomesh.game.errors import Refused
 
@@ -23,6 +24,7 @@ _BUTTON = re.compile(r"s:(\d{1,15}):(p[0-5]|x|g[012]|v[01]|f|r|n[1-3])")
 SAY_AGAIN = 60  # seconds before the same refusal is said in the group again
 KNOCK = (10, 300)  # seconds before a door that did not move is tried again: at first, and at most
 STUCK_AFTER = 3  # tries before the owner hears of it
+BUSY = 12  # requests in a minute after which votes wait: Telegram takes about 20 in one group, and cards go first
 SEAT = "seat"  # the picture of every card that has no result
 KINDS = {SEAT, "passed", "caught"}
 PICTURES = Path(__file__).with_name("pictures.json")  # written by scripts/banners.py
@@ -42,6 +44,15 @@ class Square:
     def _square_buttons(self, card):
         return tuple(tuple(Button(label, f"s:{card.id}:{act}", style=style) for label, act, style in row)
                      for row in texts.square_buttons(card))
+
+    async def _to_square(self, message):
+        self._square_sent.append(self.clock())
+        return await self.out(message)
+
+    def _square_busy(self) -> bool:
+        while self._square_sent and self._square_sent[0] <= self.clock() - 60:
+            self._square_sent.popleft()
+        return len(self._square_sent) >= BUSY
 
     # ---- the hours
 
@@ -73,8 +84,8 @@ class Square:
         finally:
             self._door_moving = False
         if wanted:
-            await self._send(self.square_id, texts.SQUARE_OPENED,
-                             ((Button(texts.BUTTON_SQUARE_NEW, "s:0:n1", style="success"),),))
+            await self._to_square(Send(self.square_id, texts.SQUARE_OPENED,
+                                       ((Button(texts.BUTTON_SQUARE_NEW, "s:0:n1", style="success"),),)))
 
     async def _sum_up_night(self, now):
         """One message when the last card of the evening is over."""
@@ -84,7 +95,7 @@ class Square:
         self.store.meta_set("square_night", day)  # before the message, so nobody gets it twice
         night = square.night(self.store, day)
         if night.rounds:
-            await self._send(self.square_id, texts.square_night(night))
+            await self._to_square(Send(self.square_id, texts.square_night(night)))
 
     def _warn(self, text):
         """Tell the owner. Not through the log, because the text may have the number of a group."""
@@ -94,8 +105,8 @@ class Square:
     async def _show_rules(self):
         """The message that the owner pins."""
         if not self._repeated("square", "/start"):
-            await self._send(self.square_id, texts.SQUARE_RULES,
-                             ((Button(texts.BUTTON_SQUARE_CALL, url=texts.square_call_link(self.bot_username)),),))
+            await self._to_square(Send(self.square_id, texts.SQUARE_RULES, (
+                (Button(texts.BUTTON_SQUARE_CALL, url=texts.square_call_link(self.bot_username)),),)))
 
     # ---- «خبرم کن»
 
@@ -128,7 +139,7 @@ class Square:
             dare_id = self._new_card(tg_id, name, stake)
         except Refused as refused:
             if not self._repeated("square", refused.code, every=SAY_AGAIN):
-                await self.out(Send(self.square_id, texts.REFUSED[refused.code]))
+                await self._to_square(Send(self.square_id, texts.REFUSED[refused.code]))
             return
         await self._post_card(dare_id)
 
@@ -163,21 +174,22 @@ class Square:
 
     async def _first_that_arrives(self, card, message_id, *pictures):
         """(message id, picture). Telegram may refuse a picture: then the next one is tried, and the refused
-        one is left out until the next start. When nothing arrives, the picture was not the reason."""
+        one is left out until the next start. When nothing arrives, the picture was not the reason. Without an
+        answer nothing else is tried: the card may be there, and then it would come twice."""
         text, buttons, note = texts.square_card(card), self._square_buttons(card), texts.dare_note(card)
         tried, failed = [], []
         for kind, picture in pictures:
             if picture in tried:
                 continue
             tried.append(picture)
-            arrived = await self.out(Post(self.square_id, message_id, text, buttons, picture, note))
-            if arrived is not None:
+            arrived = await self._to_square(Post(self.square_id, message_id, text, buttons, picture, note))
+            if arrived is None:
+                break
+            if arrived != REFUSED:
                 if failed:
                     self._refused.update(failed)
                     log.error("Telegram refused a picture of the square (%s); see scripts/banners.py", ", ".join(failed))
                 return arrived, picture
-            if self._offline():
-                break
             failed.append(kind)
         return None, None
 

@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("aiogram")
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import AnswerCallbackQuery, EditMessageMedia, EditMessageText, SendMessage, SendPhoto, SetChatPermissions
 
-from hergomesh.bot.messages import Button, Doors, Post
+from hergomesh.bot.messages import REFUSED, Button, Doors, Post
 from hergomesh.journal import Journal
 from test_controller import Town
 from test_dare_telegram import Room, outbox
@@ -50,9 +50,24 @@ def test_an_edit_that_changes_nothing_has_arrived(picture):
     assert deliver(Post(SQUARE, 9, "b", ROWS, picture), refusal)[1] == 9
 
 
-def test_a_refused_card_has_not_arrived():
-    refusal = TelegramBadRequest(SendPhoto(chat_id=1, photo="x"), "Bad Request: wrong file identifier")
-    assert deliver(Post(SQUARE, None, "b", ROWS, "old"), refusal)[1] is None
+@pytest.mark.parametrize("message_id", [None, 9])
+def test_a_refused_picture_is_not_the_same_as_no_answer(message_id):
+    method = SendPhoto(chat_id=1, photo="x")
+    refusal = TelegramBadRequest(method, "Bad Request: wrong file identifier")
+    assert deliver(Post(SQUARE, message_id, "b", ROWS, "old"), refusal)[1] == REFUSED
+    assert deliver(Post(SQUARE, message_id, "b", ROWS), refusal)[1] is None  # there is no picture to blame
+    for failure in (TelegramRetryAfter(method, "Too Many Requests", 30), TelegramNetworkError(method, "timeout")):
+        assert deliver(Post(SQUARE, message_id, "b", ROWS, "good"), *[failure] * 3)[1] is None
+    assert deliver(Post(SQUARE, message_id, "b", ROWS, "good"), TelegramForbiddenError(method, "kicked"))[1] is None
+
+
+def test_the_journal_says_that_a_refused_card_failed(tmp_path):
+    town = Town(journal=Journal(tmp_path))
+
+    async def refuse(message):
+        return REFUSED
+    town.run(town.app._journaled(refuse)(Post(SQUARE, None, "a", ROWS, "old", note="card 1")))
+    assert '"failed": true' in "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
 
 
 def test_buttons_have_colors():
@@ -115,6 +130,18 @@ def test_nothing_else_that_is_written_there_is_read(tmp_path):
     assert room.say("سلام، کُری نداریم؟") == [] and room.say("کُری", is_bot=True) == []
     assert room.say("کُری", sender_chat=room.chat) == [] and room.say("کُری", tg_id=1087968824, sender_chat=room.chat) == []
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("content", [
+    {"new_chat_members": [{"id": 8, "is_bot": False, "first_name": "New"}]},
+    {"left_chat_member": {"id": 8, "is_bot": False, "first_name": "Old"}},
+    {"new_chat_title": "a title"},
+    {"photo": [{"file_id": "f", "file_unique_id": "u", "width": 1, "height": 1}], "caption": "کُری"},
+    {"pinned_message": {"message_id": 3, "date": 1_700_000_000, "chat": {"id": SQUARE, "type": "supergroup", "title": "t"}, "text": "x"}},
+    {"dice": {"emoji": "🎲", "value": 3}},
+], ids=lambda content: next(iter(content)))
+def test_what_has_no_text_is_passed_over(content):
+    assert Plaza().say(None, **content) == []
 
 
 @pytest.mark.parametrize("square_id", [SQUARE, None])

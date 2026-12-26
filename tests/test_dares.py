@@ -368,9 +368,22 @@ def test_what_changes_during_an_edit_is_shown_later(yard):
     dare = yard.send(NIMA)
     dares.vote(yard.store, dare, yard.id(BABAK), True)
     version = yard.card(dare).version
+    dares.showing(yard.store, dare, NOW)
     dares.vote(yard.store, dare, yard.id(MINA), True)
     dares.shown(yard.store, dare, version, True, NOW)
     assert dares.waiting(yard.store, NOW + 9) == [] and dares.waiting(yard.store, NOW + 10) == [dare]
+
+
+@pytest.mark.parametrize("arrived", [True, False])
+def test_a_guard_during_an_edit_is_shown_next(yard, arrived):
+    dare = yard.send(NIMA)
+    dares.vote(yard.store, dare, yard.id(BABAK), True)
+    version = yard.card(dare).version
+    dares.showing(yard.store, dare, NOW)
+    assert dares.only_votes(yard.store, dare)
+    yard.guard(dare, SARA, "door")
+    dares.shown(yard.store, dare, version, arrived, NOW)
+    assert dares.waiting(yard.store, NOW) == [dare] and not dares.only_votes(yard.store, dare)
 
 
 def test_a_refused_edit_is_tried_less_and_less_often_and_then_never(yard):

@@ -8,7 +8,7 @@ import pytest
 
 from hergomesh import news
 from hergomesh.bot import texts as words
-from hergomesh.bot.messages import Doors, Post, Send
+from hergomesh.bot.messages import REFUSED, Doors, Post, Send
 from hergomesh.game import dares, leave
 from hergomesh.game.rules import fa
 from hergomesh.journal import Journal
@@ -16,6 +16,7 @@ from test_dare_cards import BABAK, MINA, NAMES, NIMA, SARA, Street
 
 DAY = 86400
 SQUARE = -1007
+MOVED = -1001234567890  # as long as a real one, so that the journal would hide it
 EVENING = 20_005 * DAY + 64_200  # 21:20 in Tehran, a Wednesday
 DARA = 15
 NAMES[DARA] = "دارا"
@@ -25,6 +26,7 @@ class Plaza(Street):
     def __init__(self, **options):
         super().__init__(start=options.pop("start", EVENING), square_id=SQUARE, **options)
         self.refuse = lambda message: False  # which cards Telegram does not take
+        self.lose = lambda message: False  # which cards get no answer, or "too fast"
         self.refuse_door = lambda: False
 
     async def out(self, message):
@@ -35,8 +37,10 @@ class Plaza(Street):
         if not isinstance(message, Post):
             return await super().out(message)
         await asyncio.sleep(0)
-        if self.refuse(message):
+        if self.lose(message):
             return None
+        if self.refuse(message):
+            return REFUSED if message.picture else None
         self.sent.append(message)
         return message.message_id or len(self.sent)
 
@@ -83,6 +87,14 @@ class Plaza(Street):
 
     def wrong(self):
         return f"g{(dares.WAYS.index(self.row()['real']) + 1) % 3}"
+
+    def pass_votes(self, dare_id, count):
+        """This many new people vote, each after the last edit."""
+        for _ in range(count):
+            self.voters = getattr(self, "voters", 100) + 1
+            NAMES[self.voters] = f"voter {self.voters}"
+            self.now += 11
+            self.touch(self.voters, f"s:{dare_id}:v1", message_id=self.row(dare_id)["message_id"])
 
     def labels(self):
         return [b.text for row in self.card().buttons for b in row]
@@ -321,13 +333,86 @@ def test_a_refused_picture_of_the_end_keeps_the_one_of_the_seat():
     assert place.card().picture == "file-seat" and place.labels()[0] == words.BUTTON_REVENGE
 
 
-def test_a_card_without_an_answer_of_telegram_blames_no_picture(caplog):
+@pytest.mark.parametrize("failure", ["refuse", "lose"])
+def test_a_card_that_arrives_in_no_way_blames_no_picture(caplog, failure):
     place = Plaza(pictures=PICTURES)
-    place.refuse = lambda message: True
+    setattr(place, failure, lambda message: True)
     with caplog.at_level(logging.ERROR):
         place.say(NIMA, "کُری")
-    place.refuse = lambda message: False
+    setattr(place, failure, lambda message: False)
     assert place.say(NIMA, "کُری")[0].picture == "file-seat" and not caplog.records
+
+
+def test_a_new_card_without_an_answer_is_not_sent_again_as_text(caplog):
+    """The photo may have arrived, so the text would be a second card."""
+    place, asked = Plaza(pictures=PICTURES), []
+    place.lose = lambda message: asked.append(message) or len(asked) == 1
+    assert place.say(NIMA, "کُری") == [] and len(asked) == 1
+    assert place.say(NIMA, "کُری")[0].picture == "file-seat" and not caplog.records
+
+
+def test_an_end_without_an_answer_keeps_its_picture_for_the_next_try(caplog):
+    place = Plaza(pictures=PICTURES)
+    place.open(NIMA)
+    place.push(SARA, place.right())
+    place.lose = lambda message: True
+    place.tick(after=30)
+    place.lose = lambda message: False
+    place.tick(after=30)
+    assert place.card().picture == "file-caught" and not caplog.records
+
+
+# ---- a crowded evening
+
+def test_votes_wait_while_the_square_is_busy_and_the_rest_does_not():
+    place = Plaza()
+    place.open(NIMA)
+    place.open(BABAK)
+    first = place.store.one("SELECT MIN(id) FROM dares")[0]
+    place.pass_votes(first, 5)
+    quiet = len(place.posts())
+    place.app._square_sent.extend([place.now] * 20)
+    place.pass_votes(first, 3)
+    assert len(place.posts()) == quiet  # the votes are counted, only not shown
+    place.touch(SARA, f"s:{first}:g0", message_id=place.row(first)["message_id"])
+    assert len(place.posts()) == quiet + 1 and place.labels()[0] == words.dare_vote_label(True, 8)
+    place.tick(after=30)
+    assert place.row(first)["state"] in ("passed", "caught") and place.row(first)["shown"] == place.row(first)["version"]
+
+
+def test_votes_that_waited_are_shown_when_there_is_room_again():
+    place = Plaza()
+    place.open(NIMA)
+    place.app._square_sent.extend([place.now] * 20)
+    place.pass_votes(1, 2)
+    before = len(place.posts())
+    place.tick(after=61)
+    assert len(place.posts()) == before + 1 and words.dare_vote_label(True, 2) in place.labels()
+
+
+def test_a_rival_who_comes_during_an_edit_is_shown_right_after_it():
+    place = Plaza()
+    place.open(NIMA)
+    place.now += 11
+    out, started, go_on = place.app.out, asyncio.Event(), asyncio.Event()
+
+    async def slow(message):
+        if not started.is_set():
+            started.set()
+            await go_on.wait()
+        return await out(message)
+
+    async def both():
+        voted = await place.app.square_tap(BABAK, "b", 3, "s:1:v1")
+        edit = asyncio.create_task(voted.after)
+        await started.wait()
+        await (await place.app.square_tap(SARA, "s", 3, "s:1:g0")).after
+        go_on.set()
+        await edit
+    place.app.out = slow
+    place.run(both())
+    place.tick(after=3)
+    assert place.row()["shown"] == place.row()["version"]
 
 
 # ---- people
@@ -528,6 +613,51 @@ def test_the_square_never_becomes_a_neighborhood():
     assert place.store.one("SELECT COUNT(*) FROM events WHERE kind='heist'")[0] == 0
 
 
+@pytest.mark.parametrize("city_chat", ["square_id", "news_channel_id"])
+def test_a_group_that_was_a_neighborhood_before_stops_being_one(city_chat):
+    """The bot was added, and people played, before the owner wrote the number in .env."""
+    before = clocked(12)
+    before.app.square_id = None
+    for chat in (SQUARE, -55, -56):
+        before.run(before.app.bot_added(chat))
+        before.group(NIMA, "/start", chat=chat)
+    after = Clocked(store=before.store, start=before.now + 60)
+    after.app.square_id = None
+    setattr(after.app, city_chat, SQUARE)
+    after.tick()
+    after.pass_time(after.now + 7200, step=600)
+    events = [m for m in after.sent if getattr(m, "buttons", ()) and m.chat_id == SQUARE]
+    assert events == [] and any(m.chat_id == -55 for m in after.sent)
+    assert after.store.one("SELECT COUNT(*) FROM neighborhoods WHERE chat_id=?", SQUARE)[0] == 0
+
+
+def test_what_is_open_in_such_a_group_ends_there_first():
+    before = clocked(12)
+    before.app.square_id = None
+    before.group(NIMA, "/heist", chat=SQUARE)
+    assert before.store.one("SELECT state FROM events WHERE kind='heist'")[0] == "join"
+    after = Clocked(store=before.store, start=before.now + 60)
+    after.tick()
+    after.pass_time(after.now + 900, step=30)
+    assert [row[0] for row in after.store.all("SELECT state FROM events")] == ["done"]
+    assert after.store.one("SELECT COUNT(*) FROM neighborhoods WHERE chat_id=?", SQUARE)[0] == 0
+
+
+def test_the_square_goes_on_when_its_group_gets_a_new_number(tmp_path):
+    place = clocked(21, 16, owner_id=99)
+    place.tick()
+    place.say(NIMA, "کُری")
+    place.run(place.app.bot_added(MOVED))  # Telegram may tell this first
+    place.run(place.app.chat_moved(SQUARE, MOVED))
+    sent = len(place.sent)
+    place.pass_time(place.now + 400)
+    later = place.sent[sent:]
+    assert [m.open for m in later if isinstance(m, Doors) and m.chat_id == MOVED] == [True]
+    assert not any(isinstance(m, Post) for m in later)  # the old card stayed in the old chat
+    assert place.say(SARA, "کُری")[0].chat_id == MOVED
+    assert place.store.one("SELECT COUNT(*) FROM neighborhoods WHERE chat_id=?", MOVED)[0] == 0
+
+
 def test_start_in_the_square_posts_the_message_to_pin():
     place = clocked(12)
     place.group(NIMA, "/start@testbot", chat=SQUARE)
@@ -551,13 +681,13 @@ def test_the_owner_hears_that_the_square_is_lost(tmp_path, change):
     place = clocked(12, journal=Journal(tmp_path, clock=lambda: EVENING), owner_id=99)
     place.tick()
     if change == "moved":
-        place.run(place.app.chat_moved(SQUARE, -1009))
+        place.run(place.app.chat_moved(SQUARE, MOVED))
     else:
         place.app.bot_removed(SQUARE)
     place.tick(after=3)
     [alarm] = [m for m in place.sent if isinstance(m, Send) and m.chat_id == 99]
-    assert ("-1009" in alarm.text) is (change == "moved") and "SQUARE_CHAT_ID" in alarm.text
-    assert "-1009" not in "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
+    assert (f"SQUARE_CHAT_ID={MOVED}" in alarm.text) is (change == "moved") and "SQUARE_CHAT_ID" in alarm.text
+    assert str(MOVED)[1:] not in "".join(path.read_text(encoding="utf-8") for path in tmp_path.iterdir())
 
 
 def test_without_the_setting_nothing_happens():

@@ -8,6 +8,7 @@ import asyncio
 import logging
 import random
 import time
+from collections import deque
 from contextlib import nullcontext
 
 from hergomesh import digest, news, stats
@@ -18,7 +19,7 @@ from hergomesh.bot.detective import Detective
 from hergomesh.bot.duty import Duty
 from hergomesh.bot.fight import Fights
 from hergomesh.bot.goodbye import Goodbye
-from hergomesh.bot.messages import Button, Card, Doors, Edit, Popup, Post, Roll, Send, Tap
+from hergomesh.bot.messages import REFUSED, Button, Card, Doors, Edit, Popup, Post, Roll, Send, Tap
 from hergomesh.bot.screens import Screens
 from hergomesh.bot.square import Square
 from hergomesh.bot.today import Today
@@ -82,6 +83,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         self._door_moving = False
         self._door_at, self._door_tries = float("-inf"), 0  # when to try it again, and how often it did not move
         self._refused = set()  # pictures that Telegram did not take
+        self._square_sent = deque()  # when the last requests went to the square
         self._forgot_at = float("-inf")  # when old names were last deleted
         self._erasing = set()  # players who left and whose old messages are being removed
         self._erase_at = float("-inf")  # when to try that again after a failure
@@ -175,7 +177,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
             note = texts.DOORS[message.open] if isinstance(message, Doors) else message.note
             new = isinstance(message, Post) and message.message_id is None
             self.journal.write("bot" if new else "edit", note, actor=texts.KEY_DARE,
-                               **({"failed": True} if result is None else {}))
+                               **({"failed": True} if result in (None, REFUSED) else {}))
             return
         actor = self._who(message.chat_id)
         if isinstance(message, Roll):
@@ -710,7 +712,11 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
         Messages in the old chat cannot be edited, so its open events are posted again.
         """
         if old_chat_id == self.square_id:
-            self._warn(texts.square_moved(new_chat_id))
+            self.square_id = new_chat_id  # until the next start, which reads .env again
+            dares.moved(self.store)
+            notice = texts.square_moved(new_chat_id)  # not an alarm: those hide long numbers
+            if not self.owner_id or await self._direct(Send(self.owner_id, notice)) is None:
+                self._warn(notice)
             return
         if not self.store.one("SELECT 1 FROM neighborhoods WHERE chat_id=?", old_chat_id):
             return
@@ -1114,6 +1120,7 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
                              *(self._close(event["id"], now) for event in due))
         await asyncio.gather(*(self._flush(event_id) for event_id in list(self._dirty)))
         now = self.clock()  # the stories may have taken a while
+        self._free_city_chats()
         await self._open_heists(now)
         await self._open_city(now)
         await self._night_paper(now)
@@ -1200,6 +1207,14 @@ class App(Screens, Arrival, Duty, Fights, Today, Detective, Dares, Square, Goodb
             winner = self.store.neighborhood(outcome.winner)["name"]
             share = next(iter(outcome.shares.values()))
         await self._end_event(event_id, texts.city_result(winner, share))
+
+    def _free_city_chats(self):
+        """The square and the news channel may have been neighborhoods, before their number was in .env or while
+        a group moved. What is open there ends first; then that neighborhood goes on without a group."""
+        self.store.run(
+            "UPDATE neighborhoods SET events_on=0, chat_id=CASE WHEN EXISTS(SELECT 1 FROM events WHERE state!='done'"
+            " AND neighborhood_id=neighborhoods.id) THEN chat_id END WHERE chat_id IN (?, ?)",
+            self.square_id, self.news_channel_id)
 
     def _active_groups(self, now):
         return self.store.all(

@@ -225,6 +225,7 @@ One group for the whole city («میدون»), open from 21:15 to 21:45 in Tehra
 - Somebody writes «کُری» or «کُری ۲». The number is the stake, 1 to 3 honor. The bot answers with a card on which this person secretly picks what to say and whether it is true.
 - The card then has an empty seat. The first who places the guard is the rival; the others have 30 seconds to vote. Getting through wins the stake, a right guard twice the stake.
 - After 90 seconds without a rival the night guard sits down. He is a bot, says so, moves no honor and learns the habits of each player from their last ten rounds there.
+- After 12 requests to the group in a minute, new votes are counted but only shown when there is room again, or with the result.
 - One open card for each person and four in the square. Nobody can take more than 6 honor a day from the same person there.
 - «خبرم کن» in the pinned message brings one private message a night, at 21:10.
 
@@ -233,8 +234,8 @@ The square is no neighborhood: no heists, no court. The bot reads only «کُر�
 To set it up:
 
 1. Deploy the new `deploy/telegram-gateway.js` first, if the server uses it. An old one refuses the pictures and the closing of the chat.
-2. Make a **supergroup** and add the bot as an admin who may ban users. That right also lets it open and close the chat.
-3. Put the number of the group in `SQUARE_CHAT_ID` in `.env` and start the bot again. Without it there is no square.
+2. Make a **supergroup**, put its number in `SQUARE_CHAT_ID` in `.env` and start the bot again. Without it there is no square. The link of any message there has the number: `t.me/c/1234567890/5` means `-1001234567890`.
+3. Add the bot as an admin who may ban users. That right also lets it open and close the chat. If the bot was there before step 2, it took the group for a neighborhood; that ends by itself after the start.
 4. Write `/start` in the group and pin the answer.
 5. The cards are plain text until they have pictures: `scripts/banners.py draw` makes three on your computer, `scripts/banners.py upload` sends them once to your own chat with the bot and saves their ids in `hergomesh/bot/pictures.json`. Commit that file; the server needs nothing else.
 6. `SQUARE_LINK` adds «بیا میدون» under finished dares in every other chat. Leave it empty until `/stats` shows four evenings of seven with ten people.
