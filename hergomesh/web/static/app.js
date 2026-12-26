@@ -21,6 +21,16 @@ function tell(type, data = {}) {
     else if (parent !== window) parent.postMessage(JSON.stringify({eventType: type, eventData: data}), 'https://web.telegram.org');
   } catch {}
 }
+/* Telegram may show less of the page than its full height: a sheet that is not open to the top, a keyboard. */
+function told(type, data) {
+  if (type === 'viewport_changed' && data?.height > 0) document.documentElement.style.setProperty('--seen', `${data.height}px`);
+}
+window.TelegramGameProxy = {receiveEvent: told};  // the apps call one of these two
+window.Telegram = {WebView: {receiveEvent: told}};
+addEventListener('message', e => {  // Telegram in a browser
+  if (e.source !== parent || e.origin !== 'https://web.telegram.org') return;
+  try { const {eventType, eventData} = JSON.parse(e.data); told(eventType, eventData) } catch {}
+});
 const buzz = style => tell('web_app_trigger_haptic_feedback', {type: 'impact', impact_style: style});
 
 /* What Telegram signed for this player. It stays in this tab, for when the page is loaded again. */
@@ -48,7 +58,7 @@ const mine = new Map();  // the number of each thing that is running -> {key, qu
 const said = new Map();  // message id -> its element in the talk
 const log = Object.assign(document.createElement('div'), {id: 'log'});
 log.setAttribute('aria-live', 'polite');
-const top = document.createElement('div');  // the job, or the offers
+const top = Object.assign(document.createElement('div'), {id: 'top'});  // the job, or the offers
 let free = false;  // the player scrolls by hand, so do not pull the talk down
 let hurry = false;  // a tap on the talk: do not tell it word by word
 
@@ -92,12 +102,12 @@ const stuck = () => ['jail', 'hospital'].map(k => now(S.me[k]) > 0 ? `<article c
 const alarm = a => a && now(a.left) > 0 ? `<article class="card up"><div class="row"><span class="pill bad">دارن به محل کارت می‌زنن!</span><span class="grow"></span><b>${left(now(a.left))}</b></div>
   <h3 style="margin-top:6px">${esc(a.title)}</h3><p>نگهبان رو کجا بذارم؟ اون‌جا که فوت و فنش رو بلدی، دو برابر اثر داره.</p>
   <div class="btns">${a.obstacles.map((o, i) => `<button class="btn ${o.fits ? 'act' : ''}" data-tap="guard:${a.job}:${i}">${esc(o.name)}</button>`).join('')}<button class="btn" data-tap="guard:${a.job}:-1">بی‌خیال، بذار بزنه</button></div></article>` : '';
-const fight = f => f && now(f.left) > 0 ? `<article class="card up"><div class="row">${face(f.name, 3)}<div class="grow"><h3>${esc(f.name)} اومده سراغت!</h3><span class="mute">${esc(f.coming)}</span></div><b>${left(now(f.left))}</b></div>
+const fight = f => f && now(f.left) > 0 ? `<article class="card up"><div class="row">${face(f.name, 2)}<div class="grow"><h3>${esc(f.name)} اومده سراغت!</h3><span class="mute">${esc(f.coming)}</span></div><b>${left(now(f.left))}</b></div>
   <div class="btns">${f.ways.map((w, i) => `<button class="btn ${i ? '' : 'act'}" data-tap="face:${f.id}:${w.way}">${esc(w.text)}، ${fa(w.points)} امتیاز</button>`).join('')}</div>
   <p class="mute">یا تو «بنویس» خودت بگو چطور جلوش وایمیستی؛ یه امتیاز بیشتر داره.</p></article>` : '';
-const pursuit = p => p && now(p.left) > 0 ? `<article class="card up"><div class="row">${face(p.name, 3)}<div class="grow"><h3>${esc(p.name)} هنوز دور نشده!</h3><span class="mute">${coins(p.coins)} ازت برده</span></div><b>${left(now(p.left))}</b></div>
+const pursuit = p => p && now(p.left) > 0 ? `<article class="card up"><div class="row">${face(p.name, 2)}<div class="grow"><h3>${esc(p.name)} هنوز دور نشده!</h3><span class="mute">${coins(p.coins)} ازت برده</span></div><b>${left(now(p.left))}</b></div>
   <div class="btns"><button class="btn act" data-tap="pursue:${p.id}">برو دنبالش</button></div></article>` : '';
-const strike = s => s ? `<article class="card"><div class="row">${face(s.name, 3)}<div class="grow"><h3>رفتی سراغ ${esc(s.name)}</h3><span class="mute">حداکثر ${left(now(s.left))} وقت داره جواب بده. تاس بعدش می‌افته.</span></div></div></article>` : '';
+const strike = s => s ? `<article class="card"><div class="row">${face(s.name, 2)}<div class="grow"><h3>رفتی سراغ ${esc(s.name)}</h3><span class="mute">حداکثر ${left(now(s.left))} وقت داره جواب بده. تاس بعدش می‌افته.</span></div></div></article>` : '';
 const clash = () => fight(S.fight) + pursuit(S.pursuit) + strike(S.strike);
 const guard = w => `<article class="card"><h3>نگهبانت</h3><p class="mute">نباشی، اون جلوی حمله‌ها وایمیسته. دو تا وسیله هم می‌تونی بهش بدی؛ خرج نمی‌شن.</p>
   <div class="btns">${w.tools.map(t => `<button class="btn ${t.on ? 'act' : ''}" data-tap="post:${t.id}" data-quiet aria-pressed="${t.on}">${esc(t.name)}</button>`).join('')}</div>
@@ -105,13 +115,13 @@ const guard = w => `<article class="card"><h3>نگهبانت</h3><p class="mute"
 const duty = () => { const own = S.offices.some(o => o.mine); return `<hr><b>نقش‌ها</b>${S.offices.map(o => `<div class="ob"><div class="grow"><b>${esc(o.role)}</b><div class="${o.mine ? 'good' : 'mute'}">${o.mine ? `خودت، ${left(now(o.left))} دیگه` : o.holder ? esc(o.holder) : 'خالیه'}</div></div>${o.holder || own ? '' : `<button class="btn" data-sure="office:${o.id}">${coins(500)}</button>`}</div>`).join('')}
   <p class="mute">یه هفته مال توئه و روزی ${coins(100)} حقوق داره. اگه یکی بخواد به محل کارت بزنه، خبردار می‌شی.</p>` };
 
-const scene = s => `<button class="card" data-tap="scene:${s.id}"><span class="row">${kind(s.kind)}<span class="grow"></span>${stars(s.tier)}</span><h3 style="margin-top:6px">${esc(s.title)}</h3><span class="mute">${esc(s.line)}</span><span class="row" style="gap:6px;margin-top:4px">${icon('coin')}<b>${coins(s.reward)}</b></span></button>`;
+const scene = s => `<button class="card" data-tap="scene:${s.id}"><span class="row">${kind(s.kind)}${stars(s.tier)}<span class="grow"></span><b>${coins(s.reward)}</b></span><h3 style="margin-top:4px">${esc(s.title)}</h3><span class="mute">${esc(s.line)}</span></button>`;
 
 function job(j) {
   const solved = j.obstacles.filter(o => o.way).length;
   return `<article class="card up"><div class="row">${kind(j.kind)}${stars(j.tier)}<span class="grow"></span><b>${j.frees ? 'جایزه: آزادی' : coins(j.reward)}</b></div>
    <h2 style="margin:6px 0 2px">${esc(j.title)}</h2><p>${esc(j.line)}</p><p class="mute">${esc(j.hood)}${j.wins ? `؛ تا حالا ${fa(j.wins)} بار انجام شده${j.closed ? ' و راه‌های قبلی رو بستن' : ''}.` : ''}</p>
-   ${j.who ? `<hr><div class="row">${npc(j.who.name, 3)}<div><h3>${esc(j.who.name)}</h3><span class="mute">${esc(j.who.role)}</span></div></div>` : ''}
+   ${j.who ? `<hr><div class="row">${npc(j.who.name, 2)}<div><h3>${esc(j.who.name)}</h3><span class="mute">${esc(j.who.role)}</span></div></div>` : ''}
    ${j.raid ? `<hr><h3 class="bad">صاحب این‌جا بو برده!</h3><p>حداکثر ${left(now(j.raid.left))} وقت داره جلوت رو بگیره. تاس بعدش می‌افته.</p>` : ''}
    ${j.movable && S.hoods.length > 1 ? '<div class="btns"><button class="btn" data-tap="places">برم سراغ یه محله‌ی دیگه</button></div>' : ''}
    ${j.state === 'chase' ? `<hr><h3 class="bad">پلیس دنبالته! ${left(now(j.left))} وقت داری.</h3><p>بنویس چطور در می‌ری، یا فقط بدو.</p>` : `<hr>
@@ -123,7 +133,7 @@ function job(j) {
    <div class="row"><button class="link" data-sure="drop">بی‌خیال این کار</button><span class="grow"></span><button class="link" data-sure="flag:${j.scene}">گزارش</button></div>`}</article>`;
 }
 
-const story = f => `<article class="card"><div class="row">${f.who ? face(f.who, 3) : npc(f.hood, 3)}<div class="grow"><h3>${esc(f.who || 'بچه‌های محله')}</h3><span class="mute">${esc(f.hood)}، ${ago(f.ago)}</span></div><span class="pill ${f.ok ? 'good' : 'bad'}">${f.ok ? f.coins > 0 ? coins(f.coins) : 'شد' : 'نشد'}</span></div>
+const story = f => `<article class="card"><div class="row">${f.who ? face(f.who, 2) : npc(f.hood, 2)}<div class="grow"><h3>${esc(f.who || 'بچه‌های محله')}</h3><span class="mute">${esc(f.hood)}، ${ago(f.ago)}</span></div><span class="pill ${f.ok ? 'good' : 'bad'}">${f.ok ? f.coins > 0 ? coins(f.coins) : 'شد' : 'نشد'}</span></div>
   <p class="story" style="margin-top:8px">${esc(f.story)}</p><div class="row"><span class="mute grow">${KIND[f.kind] || KIND.other}</span><button class="link" data-sure="report:${f.id}" aria-label="گزارش این خبر">${icon('flag', 1.4)}</button></div></article>`;
 const change = c => `<article class="card"><div class="row"><span class="pill mid">شهر یادشه</span><span class="grow"></span><span class="mute">${ago(c.ago)}</span></div>
   <h3 style="margin-top:6px">${esc(c.title)}</h3><p class="mute">${esc(c.hood)}، ${fa(c.wins)} بار انجام شده</p>
@@ -168,16 +178,16 @@ const V = {
     ${S.news.map(story).join('') || '<p class="empty">هنوز هیچ‌کس کاری نکرده. اولین خبر شهر می‌تونه مال تو باشه.</p>'}`,
 
   hoods: () => `<h2>یه شهر، ${S.hoods.length > 1 ? `${fa(S.hoods.length)} تا محله` : 'یه محله'}</h2><p class="mute" style="margin-top:0">هر گروه تلگرام یه محله‌ست.</p>
-    ${S.hoods.map(h => `<article class="card" style="padding:0"><div class="view"><div>${[0, 1, 2].map(k => place('hood', h.name + (k || ''))).join('')}</div></div>
-      <div style="padding:10px 14px 12px"><div class="row"><h2 class="grow">${esc(h.name)}</h2>${h.mine ? '<span class="pill good">محله‌ی تو</span>' : ''}</div>
+    ${S.hoods.map(h => `<article class="card" style="padding:0"><div class="view"><div>${[0, 1, 2, 3].map(k => place('hood', h.name + (k || ''))).join('')}</div></div>
+      <div style="padding:7px 11px 9px"><div class="row"><h2 class="grow">${esc(h.name)}</h2>${h.mine ? '<span class="pill good">محله‌ی تو</span>' : ''}</div>
       <p class="mute">${h.people ? `${fa(h.people)} نفر، رو هم ${coins(h.coins)}` : 'هنوز کسی این‌جا نیست'}${h.today ? `، ${fa(h.today)} ماجرا امروز` : ''}</p>
       ${h.faces.length ? `<hr><div class="row">${h.faces.map(n => face(n, 2)).join('')}</div>` : ''}${h.mine ? duty() : ''}</div></article>`).join('')}
     <button class="card up" data-group><h2>محله‌ی خودت رو بساز</h2><span class="mute">ربات رو بیار تو گروهت تا اسمش بیاد رو نقشه‌ی شهر.</span></button>`,
 
-  folk: () => `<h2>آدم‌های شهر</h2>${S.people.map(p => `<button class="card row" data-tap="who:${p.id}">${face(p.name, 3)}<span class="grow"><h3>${esc(p.name)}</h3><span class="mute">${esc(p.hood)}، ${coins(p.coins)}</span></span>${p.place ? `<span class="pill ${HERE[p.place][0]}">${HERE[p.place][1]}</span>` : ''}</button>`).join('')
+  folk: () => `<h2>آدم‌های شهر</h2>${S.people.map(p => `<button class="card row" data-tap="who:${p.id}">${face(p.name, 2)}<span class="grow"><h3>${esc(p.name)}</h3><span class="mute">${esc(p.hood)}، ${coins(p.coins)}</span></span>${p.place ? `<span class="pill ${HERE[p.place][0]}">${HERE[p.place][1]}</span>` : ''}</button>`).join('')
     || '<p class="empty">فعلاً فقط خودتی. به دوستات بگو بیان.</p>'}<div class="btns"><button class="btn" data-tap="top">پولدارترین‌ها</button></div>`,
 
-  me: () => `<article class="card up"><div class="row">${face(S.me.name, 5)}<div><h2>${esc(S.me.name)}</h2><span class="mute">${esc(S.me.hood)}</span>
+  me: () => `<article class="card up"><div class="row">${face(S.me.name, 3)}<div><h2>${esc(S.me.name)}</h2><span class="mute">${esc(S.me.hood)}</span>
       <div class="row wrap" style="gap:6px">${icon('coin')}<b>${coins(S.me.coins)}</b>${icon('bolt')}<b>${fa(S.me.energy)} از ${fa(S.me.energy_max)}</b></div></div></div></article>${stuck()}
     <article class="card"><h3>کارهای امروز</h3>${S.missions.map(m => `<div class="ob">${box(m.progress)}<span class="grow">${esc(m.title)}</span>${m.progress && !m.claimed ? `<button class="btn act" data-tap="claim:${m.key}" data-quiet>${coins(m.reward)}، بگیر</button>` : `<b class="${m.claimed ? 'good' : ''}">${m.claimed ? 'گرفتی' : coins(m.reward)}</b>`}</div>`).join('')}</article>
     <article class="card"><h3>چی بلدی؟</h3>${S.me.skills.map(s => `<div class="row" style="margin-top:6px"><span style="width:38%">${esc(s.name)}</span><div class="bar grow" role="img" aria-label="${fa(s.level)} از ${fa(S.me.skill_max)}"><i style="width:${s.level / S.me.skill_max * 100}%;background:var(--mid)"></i></div><b style="width:18px;text-align:center">${fa(s.level)}</b></div>`).join('') || '<p class="mute">هنوز هیچی. برو باشگاه، روزی یه تمرین.</p>'}
@@ -186,7 +196,7 @@ const V = {
     <article class="card"><h3>رنگ شهر</h3><p class="mute">شهر رو همون رنگی کن که دوست داری.</p><div class="btns">${Object.entries(THEMES).map(([k, [name, colour]]) => `<button class="btn ${S.me.theme === k ? 'act' : ''}" data-theme="${k}" aria-pressed="${S.me.theme === k}"><span class="sw" style="background:${colour}"></span>${name}</button>`).join('')}</div></article>
     <div class="btns"><button class="btn" data-tap="write:nick">عوض کردن اسم</button><button class="btn" data-say="/help">راهنما</button></div>`};
 
-const offers = () => `${stuck()}<h2>امروز می‌خوای چی‌کار کنی؟</h2><p class="mute">هرچی باشه، پایین بنویس: شهردار شدن، کشتی گرفتن، ساختن بهترین کبابی شهر…</p>
+const offers = () => `${stuck()}<h2>امروز می‌خوای چی‌کار کنی؟</h2><p class="mute" style="margin-top:0">هرچی باشه، پایین بنویس: شهردار شدن، کشتی گرفتن، ساختن بهترین کبابی شهر…</p>
   ${log.childElementCount ? '' : `<h3>اگه چیزی به ذهنت نمیاد</h3>${S.offers.map(scene).join('')}`}`;
 
 function moves() {
@@ -206,7 +216,7 @@ function render() {
   $('nav').innerHTML = NAV.map(([k, name, pic]) => {
     const here = tab === k ? 'aria-current="page"' : '';
     const news = k === 'play' && mine.size && tab !== k || k === 'me' && S.missions.some(m => m.progress && !m.claimed);
-    return `<button class="${k === 'play' ? 'pen' : ''} ${news ? 'new' : ''}" data-go="${k}" ${here}>${k === 'play' ? `<span>${icon(pic, 2.6)}</span><em>${name}</em>` : icon(pic) + name}</button>`;
+    return `<button class="${k === 'play' ? 'pen' : ''} ${news ? 'new' : ''}" data-go="${k}" ${here}>${icon(pic)}${name}</button>`;
   }).join('');
   $('dock').hidden = tab !== 'play';
   const view = $('view');
@@ -219,7 +229,6 @@ function render() {
   }
   const before = top.isConnected ? top.offsetHeight : null, y = view.scrollTop;
   top.innerHTML = clash() + (S.job ? stuck() + job(S.job) : offers());
-  [...top.children].forEach((child, i) => { if (i) child.style.marginTop = '18px' });
   if (!log.isConnected) view.replaceChildren(top, log);
   if (before !== null && y > before / 2) view.scrollTop = y + top.offsetHeight - before;  // what is read stays in place
   moves();
@@ -425,6 +434,8 @@ document.addEventListener('click', async e => {
 });
 
 const input = $('say');
+$('send').addEventListener('mousedown', e => e.preventDefault());  // the box keeps the focus, so the button does not move under the finger
+new ResizeObserver(() => { if (log.childElementCount) follow() }).observe($('view'));  // the keyboard opens: the last words stay in sight
 const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px` };
 input.addEventListener('input', grow);
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('dock').requestSubmit() } });
@@ -434,6 +445,7 @@ $('dock').addEventListener('submit', async e => {
   if (!text) return toast('یه چیزی بنویس.');
   input.value = '';
   grow();
+  if (matchMedia('(pointer:coarse)').matches) input.blur();  // the keyboard makes room for the answer
   if (!await act({say: text}) && !input.value) { input.value = text; grow() }  // what was written is not lost
 });
 for (const type of ['wheel', 'touchmove']) $('view').addEventListener(type, () => {
@@ -447,6 +459,7 @@ setInterval(() => { if (!document.hidden && S && !over && !mine.size) refresh().
 (async () => {
   tell('web_app_ready');
   tell('web_app_expand');
+  tell('web_app_request_viewport');
   tell('web_app_setup_swipe_behavior', {allow_vertical_swipe: false});  // a scroll must not close the page
   if (!ticket) return closed(401);
   for (let tries = 0; !S && !over; tries++) {

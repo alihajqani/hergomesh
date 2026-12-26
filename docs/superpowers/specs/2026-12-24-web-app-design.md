@@ -19,6 +19,8 @@ Rejected: a web game with its own rules and screens. Every change to the game wo
 - **No script from outside.** `telegram-web-app.js` is on telegram.org, which is often blocked for our players. The few calls that we need are in `app.js`.
 - **The page gives each action a number**, and gets it back with everything that comes out of it. So the answer of a mission does not mix with a plan that is still running.
 - **A tap on the page can hold any number**, unlike a button in Telegram. A heist can be joined from the page only in the player's own neighborhood; the other buttons already checked who may use them.
+- **The bars give way to the city.** Nothing hangs over what can be read, and while a phone's keyboard is open the menu and the moves step aside. Text is 14px; only the box to write in stays 16px, because an iPhone zooms into anything smaller.
+- **Telegram says how much of the page is seen.** A sheet that is not fully open shows less than the page's own height, so `app.js` listens to `viewport_changed`. Without that event the page takes the full height, as before.
 
 ## When something breaks
 
