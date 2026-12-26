@@ -13,7 +13,7 @@ of the [design of the square](2026-12-26-square-design.md).
 - **Goal:** losing hurts, but nobody is shut out of the game by it.
 - **Goal:** a duel in a group brings people into the city, because the crew works only there.
 - **Never:** a crew for coins or for money, in either direction; a use that decides whether a robbery succeeds.
-- **Not now:** a third use, sending a crew to other players, the title «گنده‌ی میدون», the crew in the web app's own screens.
+- **Not now:** a third use, sending a crew to other players, the title «گنده‌ی میدون», a screen of the crew in the web app.
 
 ## What people see
 
@@ -84,7 +84,8 @@ answer at once, leaving, scores. Only the word, the Saturday rule and the night 
 - `bot/texts.py`: every «آبرو» of the dares goes, also in the help and in the message that the owner pins.
 - `game/leave.py`: the jobs are deleted with the account, and the count becomes 0 as today.
 
-The web app needs no work of its own: messages show there with their buttons, so both jobs can be done from it.
+In the web app messages show with their buttons. Only the card of a job is drawn by the page itself, so the button of
+the scout is there too.
 
 **Not chosen.**
 - *Energy or coins as the stake:* energy means nothing to somebody who is not a player yet; coins look like gambling, and a

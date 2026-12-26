@@ -33,6 +33,11 @@ def known(town):
     return sum(map(len, (job(town).seen, job(town).found, job(town).hints)))
 
 
+def scout(town):
+    """The button that the card shows now."""
+    return f"crewlook:{job(town).id}:{known(town)}"
+
+
 def twice(town, tg_id, data):
     """Two taps at the same moment. Returns what the popups say."""
     async def both():
@@ -103,13 +108,13 @@ def test_the_card_of_a_job_offers_a_scout_who_surely_finds_something():
     town = town_with()
     tap(town, "card")
     rows = [[b.data for b in row] for row in town.sent[-1].buttons]
-    assert rows[rows.index(["scout", "gym"]) + 1] == ["crewlook"]
+    assert rows[rows.index(["scout", "gym"]) + 1] == [scout(town)]
     town.app.rng, energy, seen = Dice(1), town.store.energy(me(town)["id"], town.now), len(job(town).seen)
-    assert tap(town, "crewlook", message_id=7) == ""
+    assert tap(town, scout(town), message_id=7) == ""
     card = town.sent[-1]
     assert isinstance(card, Edit) and card.message_id == 7 and "🧌 نوچه‌ت رفت و با خبر برگشت" in card.text
     assert town.rolled == [] and town.store.energy(me(town)["id"], town.now) == energy
-    assert len(job(town).seen) == seen + 1 and count(town, ME) == 9 and "crewlook" in last_buttons(town)
+    assert len(job(town).seen) == seen + 1 and count(town, ME) == 9 and scout(town) in last_buttons(town)
 
 
 @pytest.mark.parametrize("why, code", [("no crew", "crew_none"), ("three jobs today", "crew_tired"),
@@ -127,20 +132,21 @@ def test_the_card_offers_no_scout_who_could_not_go(why, code):
             ops.overhear(town.store, me(town)["id"], town.now)
     before = count(town, ME)
     tap(town, "card")
-    assert "crewlook" not in last_buttons(town) and "scout" in last_buttons(town)
-    assert tap(town, "crewlook") == words.REFUSED[code] and count(town, ME) == before
+    assert scout(town) not in last_buttons(town) and "scout" in last_buttons(town)
+    assert tap(town, scout(town)) == words.REFUSED[code] and count(town, ME) == before
 
 
-def test_two_scouts_at_once_find_two_things():
+def test_two_taps_at_once_send_one_scout():
     town = town_with()
     before = known(town)
-    assert twice(town, ME, "crewlook") == ["", ""] and count(town, ME) == 8 and known(town) == before + 2
+    assert twice(town, ME, scout(town)) == ["", words.REFUSED["crew_gone"]]
+    assert count(town, ME) == 9 and known(town) == before + 1
 
 
 def test_no_scout_while_the_referee_reads_a_plan():
     town = town_with()
     town.store.busy.add(me(town)["id"])
-    assert tap(town, "crewlook") == words.REFUSED["busy"] and count(town, ME) == 10
+    assert tap(town, scout(town)) == words.REFUSED["busy"] and count(town, ME) == 10
 
 
 # ---- the screen
@@ -150,7 +156,7 @@ def test_me_shows_the_number_and_leads_to_the_screen():
     town.dm(ME, words.KEY_ME)
     assert "🧌 نوچه: ۱۰" in town.sent[-1].text and "crew" in last_buttons(town)
     tap(town, "crew")
-    assert town.sent[-1].text == words.crew_screen(10, 3) and last_buttons(town) == ["crewlook"]
+    assert town.sent[-1].text == words.crew_screen(10, 3) and last_buttons(town) == [scout(town)]
 
 
 @pytest.mark.parametrize("have, left, line", [
@@ -209,7 +215,7 @@ def test_who_may_not_play_gets_no_screen(who):
 
 def test_the_buttons_are_private():
     town = prisoner()
-    for data in ("crew", "crewfree", "crewlook"):
+    for data in ("crew", "crewfree", "crewlook:1:1"):
         assert town.tap(20, data) == words.BAD_BUTTON
     assert count(town) == 10
 
@@ -218,7 +224,7 @@ def test_the_buttons_are_private():
 
 def test_the_owner_sees_what_the_crew_does():
     town = town_with()
-    tap(town, "crewlook")
+    tap(town, scout(town))
     numbers = stats.report(town.store, town.now)
     assert numbers["crew_jobs"] == {"free": 0, "look": 1, "used": None} and numbers["crew"] == 0
     assert "🧌 نوچه‌ها در ۷ روز: ۰ بار زندان، ۱ بار شناسایی." in words.stats(numbers)

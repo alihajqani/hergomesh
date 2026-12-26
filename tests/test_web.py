@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import hmac
 import json
+import re
 from urllib.parse import urlencode
 
 import aiohttp
@@ -450,3 +451,28 @@ def test_a_port_that_is_taken_does_not_stop_the_bot():
         await first.cleanup()
 
     asyncio.run(visit())
+
+
+# ---- the card of a job, which the page draws itself
+
+def test_the_page_draws_every_button_of_the_card_of_a_job():
+    """A button of the card that the page does not know stays in the talk, and there is no way back to the card."""
+    known = re.search(r"OF_CARD = /(.+?)/;", (server.STATIC / "app.js").read_text(encoding="utf-8"))[1]
+    town = Town()
+    town.store.neighborhood_for_chat(-5)  # so that the job can move
+    player = town.player(20)
+    operations.start(town.store, player["id"], 1, town.now)
+    asyncio.run(town.app._show_card(20, None, operations.current(town.store, player["id"], town.now)))
+    data = [button.data for row in town.telegram.sent[-1].buttons for button in row]
+    assert {"scout", "places", "drop"} <= set(data) and any(d.startswith("crewlook:") for d in data)
+    assert [d for d in data if not re.search(known, d)] == []
+
+
+def test_the_page_offers_the_scout_of_the_crew_while_one_can_go():
+    town = Town()
+    player = town.player(20)
+    job = operations.start(town.store, player["id"], 1, town.now)
+    shown = town.picture()["job"]["crew"]
+    assert shown == {"tap": f"crewlook:{job.id}:{len(job.seen)}", "text": words.crew_look_label(10)}
+    town.store.run("UPDATE players SET hospital_until=?", town.now + 60)
+    assert town.picture()["job"]["crew"] is None

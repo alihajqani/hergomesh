@@ -32,7 +32,7 @@ def picture(app, player) -> dict:
         "daily": _daily(app, player, now),
         "paper": _paper(store, now),
         "asked": app._asked.get(player["tg_id"]),
-        "job": _job(store, job, now) if job else None,
+        "job": _job(app, job, now) if job else None,
         "offers": [] if job else _offers(app, player, now),
         "offices": [{"id": scene_id, "role": role, "holder": held and held["nickname"],
                      "mine": bool(held) and held["player_id"] == player["id"],
@@ -144,7 +144,8 @@ def _scene(card):
             "closed": bool(card.get("past"))}
 
 
-def _job(store, job, now):
+def _job(app, job, now):
+    store, crew = app.store, app._crew_look_rows(job.player_id)
     raid = offices.raid(store, job.id)
     have, claims = operations.have(store, job), operations.listed(store, job)
     obstacles = [{"name": job.card["obstacles"][index]["name"],
@@ -158,6 +159,7 @@ def _job(store, job, now):
             "raid": {"left": max(0, round(raid["ends_at"] - now))} if raid else None,
             "frees": (job.card.get("frees") or {}).get("name"),
             "movable": operations.movable(job) and not raid,
+            "crew": {"tap": crew[0][0].data, "text": crew[0][0].text} if crew else None,
             "obstacles": obstacles, "more": len(job.seen) < len(job.card["obstacles"]),
             "secrets": [have[ref]["name"] for ref in job.found]}
 

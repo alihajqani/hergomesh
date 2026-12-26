@@ -11,7 +11,7 @@ const TELLER = 'مش‌قربون';
 const KIND = {theft: 'دزدی', sabotage: 'خراب‌کاری', attack: 'دعوا', heist: 'سرقت گروهی', other: 'یه کار عجیب'};
 const THEMES = {kashi: ['کاشی', '#19737a'], anar: ['انار', '#a92c3d'], shab: ['شب', '#434d8c'], zaferan: ['زعفران', '#e0a92c'], banafsh: ['بنفشه', '#6b43a3']};
 const NAV = [['city', 'شهر', 'city'], ['hoods', 'محله‌ها', 'hood'], ['play', 'بنویس', 'pen'], ['folk', 'آدم‌ها', 'folk'], ['me', 'من', 'me']];
-const OF_CARD = /^(scout|gym|shop|go|drop|card|places|flag:.*)$/;  // the page has these buttons itself
+const OF_CARD = /^(scout|gym|shop|go|drop|card|places|flag:.*|crewlook:.*)$/;  // the page has these buttons itself
 
 /* ---------- Telegram around the page. No script from outside: these few calls are enough ---------- */
 function tell(type, data = {}) {
@@ -117,6 +117,7 @@ function job(j) {
    ${j.state === 'chase' ? `<hr><h3 class="bad">پلیس دنبالته! ${left(now(j.left))} وقت داری.</h3><p>بنویس چطور در می‌ری، یا فقط بدو.</p>` : `<hr>
    ${j.obstacles.map(o => `<div class="ob">${box(o.way)}<div><b>${esc(o.name)}</b><div class="${o.way ? 'good' : 'mute'}">${o.way ? esc(o.way) : 'هنوز راهی براش نداری'}</div>${o.closed.length ? `<div class="mute">دیگه جواب نمی‌ده: ${o.closed.map(esc).join('، ')}</div>` : ''}</div></div>`).join('')}
    ${j.more ? `<div class="ob"><span class="box">؟</span><span class="mute">یه چیز دیگه هم هست که هنوز ندیدی. شناسایی کن.</span></div>` : ''}
+   ${j.crew ? `<div class="btns"><button class="btn" data-tap="${esc(j.crew.tap)}">${esc(j.crew.text)}</button></div>` : ''}
    ${j.secrets.length ? `<hr><b>چیزایی که فهمیدی</b>${j.secrets.map(s => `<p class="mid">${esc(s)}</p>`).join('')}` : ''}
    <hr><div class="row"><b class="grow">${solved === j.obstacles.length && !j.more ? 'برای همه‌ش راه داری. وقت اجراست!' : `از ${fa(j.obstacles.length)} مانعی که دیدی، ${solved ? `${fa(solved)} تا حله` : 'هیچ‌کدوم حل نیست'}`}</b></div>
    <div class="row"><button class="link" data-sure="drop">بی‌خیال این کار</button><span class="grow"></span><button class="link" data-sure="flag:${j.scene}">گزارش</button></div>`}</article>`;

@@ -28,9 +28,18 @@ class City:
     def lose(self, count):
         dares.add_crew(self.store, dares.person(self.store, self.player()["tg_id"]), -count, NOW)
 
+    def job(self):
+        return ops.current(self.store, self.me, NOW)
+
     def known(self):
-        job = ops.current(self.store, self.me, NOW)
+        job = self.job()
         return len(job.seen) + len(job.found) + len(job.hints)
+
+    def look(self, job_id=None, known=None):
+        """What the button of the present card does, or that of an older one."""
+        job = self.job()
+        job_id = job_id or (job.id if job else 1)
+        return crew.look(self.store, self.me, job_id, (ops.known(job) if job else 0) if known is None else known, NOW)
 
     def nothing_left(self):
         while crew.may_look(self.store, self.me, NOW):
@@ -66,13 +75,13 @@ def test_one_of_the_crew_goes_to_jail_instead(city):
 
 def test_a_scout_finds_the_next_thing_without_energy(city):
     before, energy = city.known(), city.store.energy(city.me, NOW)
-    lead = crew.look(city.store, city.me, NOW)
+    lead = city.look()
     assert lead.text and city.known() == before + 1 and city.has() == (9, 2)
     assert city.store.energy(city.me, NOW) == energy
 
 
 def test_a_day_has_three_jobs_of_both_kinds_together(city):
-    crew.look(city.store, city.me, NOW)
+    city.look()
     for _ in range(2):
         city.jail()
         crew.free(city.store, city.me, NOW)
@@ -87,7 +96,7 @@ def test_a_day_has_three_jobs_of_both_kinds_together(city):
 
 def test_a_day_is_counted_for_each_player(city):
     for _ in range(3):
-        crew.look(city.store, city.me, NOW)
+        city.look()
     other = city.store.create_player(2, "Dog", now=0)["id"]
     assert crew.jobs_left(city.store, other, NOW) == 3 and crew.jobs_left(city.store, city.me, NOW) == 0
 
@@ -95,7 +104,7 @@ def test_a_day_is_counted_for_each_player(city):
 def test_without_a_crew_nothing_happens(city):
     city.lose(10)
     assert not crew.may_look(city.store, city.me, NOW)
-    refused("crew_none", crew.look, city.store, city.me, NOW)
+    refused("crew_none", city.look)
     city.jail()
     refused("crew_none", crew.free, city.store, city.me, NOW)
     assert city.player()["jail_until"] > NOW and city.has() == (0, 3)
@@ -106,7 +115,7 @@ def test_a_scout_who_cannot_go_costs_nothing(city, code):
     getattr(city, code)()
     before = city.has()
     assert before == (10, 3) and not crew.may_look(city.store, city.me, NOW)
-    refused(code, crew.look, city.store, city.me, NOW)
+    refused(code, city.look)
     assert city.has() == before
 
 
@@ -141,7 +150,7 @@ def test_a_failure_in_the_middle_changes_nothing(city, monkeypatch, job):
         raise RuntimeError
     monkeypatch.setattr(dares, "add_crew", boom)
     with pytest.raises(RuntimeError):
-        getattr(crew, job)(city.store, city.me, NOW)
+        city.look() if job == "look" else crew.free(city.store, city.me, NOW)
     kept = [line for line in city.store.db.iterdump() if "dare_people" not in line]
     assert kept == [line for line in before if "dare_people" not in line]
 
@@ -154,7 +163,7 @@ def test_the_crew_that_was_won_before_the_first_visit_is_there():
 
 
 def test_leaving_deletes_the_jobs(city):
-    crew.look(city.store, city.me, NOW)
+    city.look()
     leave.go(city.store, city.me, NOW, "g", "s")
     assert city.store.one("SELECT COUNT(*) FROM crew_jobs")[0] == 0
 
@@ -173,10 +182,37 @@ def test_the_week_counts_who_finished_a_round_and_used_a_crew(city):
     me, friend, alone = (dares.person(store, who) for who in (tg_id, 902, 903))
     rounds(me, friend, 2)
     rounds(alone, dares.house(store))
-    crew.look(store, city.me, NOW)
+    city.look()
     city.jail()
     crew.free(store, city.me, NOW)
     other = store.create_player(904, "Dog", now=0)["id"]  # uses a crew without a round
     store.run("INSERT INTO crew_jobs(player_id, kind, at) VALUES(?,'free',?)", other, NOW)
     assert crew.week(store, NOW) == {"free": 2, "look": 1, "used": (33, 3)}
     assert crew.week(store, NOW + 8 * DAY) == nobody
+
+
+def test_a_scout_goes_once_for_what_a_button_was_drawn_for(city):
+    job, known = city.job().id, city.known()
+    city.look(job, known)
+    refused("crew_gone", city.look, job, known)  # tapped twice, or in an older message
+    assert city.has() == (9, 2) and city.known() == known + 1
+    ops.drop(city.store, city.me, NOW)
+    other = city.store.one("SELECT id FROM scenes WHERE id!=1 AND hidden=0")["id"]
+    ops.start(city.store, city.me, other, NOW)
+    refused("crew_gone", city.look, job, city.known())  # another job that happens to have as much
+    assert city.has() == (9, 2)
+
+
+@pytest.mark.parametrize("tell", ["crew", "cellmate"])
+def test_what_somebody_found_is_not_lost_by_moving_the_job(city, tell):
+    """Every first finding is an obstacle, which is no step, no secret and no hint."""
+    hood = city.store.neighborhood_for_chat(-5)["id"]
+    assert ops.movable(city.job())
+    if tell == "crew":
+        city.look()
+    else:
+        ops.overhear(city.store, city.me, NOW)
+    seen = city.job().seen
+    assert not ops.movable(city.job())
+    refused("job_begun", ops.relocate, city.store, city.me, hood, NOW)
+    assert city.job().seen == seen

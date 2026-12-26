@@ -3,10 +3,10 @@
 from hergomesh import stats
 from hergomesh.bot import texts
 from hergomesh.bot.messages import Button, Popup
-from hergomesh.game import crew, opening
+from hergomesh.game import crew, opening, operations
 from hergomesh.game.errors import Refused
 
-BUTTONS = {"crew": (), "crewfree": (), "crewlook": ()}
+BUTTONS = {"crew": (), "crewfree": (), "crewlook": (int, int)}
 
 
 class Crew:
@@ -22,7 +22,9 @@ class Crew:
         now = self.clock()
         if not crew.may_look(self.store, player_id, now):
             return ()
-        return ((Button(texts.crew_look_label(crew.count(self.store, player_id, now)), "crewlook"),),)
+        job = operations.current(self.store, player_id, now)
+        return ((Button(texts.crew_look_label(crew.count(self.store, player_id, now)),
+                        f"crewlook:{job.id}:{operations.known(job)}"),),)
 
     async def _show_crew(self, tg_id, player_id):
         now = self.clock()
@@ -51,9 +53,9 @@ class Crew:
         return Popup(after=self._send(tap.chat_id, texts.crew_freed(crew.count(self.store, player_id, now)),
                                       ((Button(texts.BUTTON_AGAIN, "jobs"),),)))
 
-    async def _on_crewlook(self, tap):
+    async def _on_crewlook(self, tap, job_id, known):
         player_id, now = tap.player["id"], self.clock()
         if player_id in self.store.busy:  # dice are rolling, or the model reads a plan for this job
             raise Refused("busy")
-        lead = crew.look(self.store, player_id, now)
+        lead = crew.look(self.store, player_id, job_id, known, now)
         return self._card_after(tap, texts.crew_looked(lead, crew.count(self.store, player_id, now)))

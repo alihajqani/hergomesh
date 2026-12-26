@@ -43,9 +43,13 @@ def free(store, player_id, now):
         store.run("UPDATE players SET jail_until=0 WHERE id=?", player_id)
 
 
-def look(store, player_id, now) -> operations.Lead:
-    """What a scout would find, for sure and without energy."""
+def look(store, player_id, job_id, known, now) -> operations.Lead:
+    """What a scout would find, for sure and without energy. The button says for which job it was drawn and how much
+    was known then, so a second tap and an old message send nobody."""
     operations.scout_odds(store, player_id, now)  # refuses whatever stops a scout
+    job = operations.current(store, player_id, now)
+    if (job.id, operations.known(job)) != (job_id, known):
+        raise Refused("crew_gone")
     with store.tx():
         _send(store, player_id, "look", now)
         return operations.overhear(store, player_id, now)

@@ -206,8 +206,14 @@ def start(store, player_id, scene_id, now, friend=None) -> Job:
 
 
 def movable(job) -> bool:
-    """Nothing was done in this job yet, so it can still happen somewhere else."""
-    return job.state == "open" and not (job.card.get("frees") or job.steps or job.found or job.hints or job.helpers)
+    """Nothing was done in this job yet and nobody told anything about it, so it can still happen somewhere else."""
+    told = job.found or job.hints or any(job.card["obstacles"][index]["hidden"] for index in job.seen)
+    return job.state == "open" and not (job.card.get("frees") or job.steps or told or job.helpers)
+
+
+def known(job) -> int:
+    """How much this player knows about the job. It only grows, so an old button is known by it."""
+    return len(job.seen) + len(job.found) + len(job.hints)
 
 
 def relocate(store, player_id, hood_id, now) -> Job:
